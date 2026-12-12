@@ -126,11 +126,17 @@ function submit() {
   } else {
     correct.value = order.value.every((id, i) => id === s.correct_order[i]);
     answer = [...order.value];
+    const conflict = s.correct_order.findIndex(
+      (id, i, ids) =>
+        i > 0 && order.value.indexOf(ids[i - 1]) > order.value.indexOf(id),
+    );
+    const label = (i: number) =>
+      s.items.find((item) => item.id === s.correct_order[i])!.text;
     feedback.value = correct.value
       ? s.explanation
       : t(
-          "顺序还可以调整。想一想：哪些步骤是下一步的前提？",
-          "Try another order. Which steps must happen before the next ones?",
+          `「${label(conflict - 1)}」应排在「${label(conflict)}」前面。先调整这两步，再看看后续顺序。`,
+          `“${label(conflict - 1)}” should precede “${label(conflict)}”. Revisit these two steps first.`,
         );
   }
   if (props.round && !props.round.submitted_at && s.type !== "recall") {

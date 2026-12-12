@@ -14,10 +14,13 @@ export async function request<T>(
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(
-      typeof data.detail === "string"
-        ? data.detail
-        : `请求失败（${response.status}），请检查输入或重试。`,
+    throw Object.assign(
+      new Error(
+        typeof data.detail === "string"
+          ? data.detail
+          : `请求失败（${response.status}），请检查输入或重试。`,
+      ),
+      { status: response.status },
     );
   }
   return response.json();

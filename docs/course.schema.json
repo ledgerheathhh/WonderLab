@@ -1,5 +1,61 @@
 {
   "$defs": {
+    "Creation": {
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Task",
+          "type": "string"
+        },
+        "checkpoints": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Checkpoints",
+          "type": "array"
+        },
+        "change": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Change",
+          "type": "string"
+        },
+        "change_checkpoints": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Change Checkpoints",
+          "type": "array"
+        },
+        "support": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Support",
+          "type": "array"
+        }
+      },
+      "required": [
+        "task",
+        "checkpoints",
+        "change",
+        "change_checkpoints",
+        "support"
+      ],
+      "title": "Creation",
+      "type": "object"
+    },
     "Decision": {
       "additionalProperties": false,
       "properties": {
@@ -300,12 +356,53 @@
           "type": "array"
         },
         "target_min": {
-          "title": "Target Min",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Min"
         },
         "target_max": {
-          "title": "Target Max",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Max"
+        },
+        "inquiry": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inquiry"
         }
       },
       "required": [
@@ -323,9 +420,7 @@
         "min",
         "max",
         "step",
-        "points",
-        "target_min",
-        "target_max"
+        "points"
       ],
       "title": "Experiment",
       "type": "object"
@@ -665,6 +760,20 @@
           "title": "Options",
           "type": "array"
         },
+        "source_id": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Id"
+        },
         "checkpoints": {
           "items": {
             "type": "string"
@@ -854,10 +963,13 @@
       "items": {
         "$ref": "#/$defs/ReviewItem"
       },
-      "maxItems": 1,
-      "minItems": 1,
+      "maxItems": 3,
+      "minItems": 3,
       "title": "Review Items",
       "type": "array"
+    },
+    "creation": {
+      "$ref": "#/$defs/Creation"
     },
     "scenes": {
       "items": {
@@ -897,6 +1009,7 @@
     "subject",
     "learning_goals",
     "review_items",
+    "creation",
     "scenes"
   ],
   "title": "GeneratedCourse",

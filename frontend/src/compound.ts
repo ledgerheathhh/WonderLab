@@ -1,3 +1,4 @@
+import { reviewItem } from "./reviewExamples";
 import type { Language } from "./i18n";
 import type { Project } from "./types";
 
@@ -33,6 +34,10 @@ export function compoundExample(language: Language): Project {
       "At 10%, ¥200 grows to ¥220. Keeping it all earns ¥22 next year. Withdrawing ¥20 leaves ¥200 and earns ¥20.",
     ),
   ];
+  const objective = text(
+    "先独立选择，再写下理由。",
+    "Choose independently and explain why.",
+  );
   const review = text(
     "第二年年初有 110 人。110 × 10% = 11 人。",
     "Year two starts with 110 members. 110 × 10% = 11 new members.",
@@ -228,38 +233,104 @@ export function compoundExample(language: Language): Project {
         },
       ],
       review_items: [
-        {
-          id: "club",
-          goal_indices: [0],
-          type: "decision",
-          quote,
-          hint,
-          title: text("社团的新成员", "New club members"),
-          objective: text(
-            "先独立选择，再写下理由。",
-            "Choose independently and explain why.",
-          ),
-          context: text(
+        reviewItem(
+          "club",
+          text("社团的新成员", "New club members"),
+          text(
             "某社团最初有 100 人，每年新增人数是当年年初人数的 10%，无人退出。第二年新增多少人？",
             "A club starts with 100 members. Each year it adds 10% of that year’s starting membership. Nobody leaves. How many join in year two?",
           ),
-          options: ["10", "11", text("信息不足", "Not enough information")].map(
-            (label, i) => ({
-              id: String(i),
-              text: label,
-              correct: i === 1,
-              feedback: review,
-            }),
+          ["10", "11", text("信息不足", "Not enough information")],
+          1,
+          review,
+          text(
+            "我说明了为什么第二年按 110 人计算",
+            "I explained why the second year starts with 110",
           ),
-          explanation: review,
-          checkpoints: [
-            text(
-              "我说明了为什么第二年按 110 人计算",
-              "I explained why the second year starts with 110",
-            ),
-          ],
-        },
+          hint,
+          objective,
+        ),
+        reviewItem(
+          "trees",
+          text("苗圃的第二批幼苗", "The second crop"),
+          text(
+            "苗圃起初有 80 株树。每季按最初株数的 25% 增种，所有树均存活。第二季新种几株？",
+            "A nursery starts with 80 trees. Each season it plants 25% of the original number. All survive. How many new trees are planted in season two?",
+          ),
+          ["20", "25", "100"],
+          0,
+          text(
+            "每次都按最初的 80 株算，80 × 25% = 20。上一季的新树不参与计算。",
+            "The base stays at the original 80. New trees are excluded, so 80 × 25% = 20.",
+          ),
+          text(
+            "我区分了最初株数与当季株数",
+            "I distinguished original and current counts",
+          ),
+          hint,
+          objective,
+        ),
+        reviewItem(
+          "credits",
+          text("转出的积分", "Moving points"),
+          text(
+            "账户有 200 分。每月末按月初余额奖励 20%，第一个月末把奖励的一半转出，其余留在账户。没有其他变动，第二个月奖励多少分？",
+            "An account starts with 200 points. At each month’s end it earns 20% of the opening balance. Half of the first reward is moved out immediately and the rest stays. With no other changes, what is the second reward?",
+          ),
+          ["40", "48", "44"],
+          2,
+          text(
+            "首月得 40 分，转出 20 分。次月按 220 分计算，奖励 44 分。",
+            "Of the first 40 points, 20 stay. The next reward is 20% of 220, or 44.",
+          ),
+          text(
+            "我指出了多少奖励进入下个月的余额",
+            "I identified the amount carried into month two",
+          ),
+          hint,
+          objective,
+        ),
       ],
+      creation: {
+        task: text(
+          "出一道能难住 Wonder 的题。为同样的起始积分设计两套规则，让第一年奖励相同、第二年不同。写出规则和两年的计算过程。",
+          "Challenge Wonder. Design two plans with equal starting points and equal rewards in year one but different rewards in year two. Show both rules and calculations.",
+        ),
+        checkpoints: [
+          text(
+            "写明相同起点和两套规则",
+            "Specified the same starting points and both rules",
+          ),
+          text("第一年奖励相等", "Equal first-year rewards"),
+          text(
+            "第二年的差异可由规则推出",
+            "Derived the second-year difference from the rules",
+          ),
+        ],
+        change: text(
+          "现在每年一到账就转走全部奖励，其他条件不变。重算第二年，解释哪个结果会变、为什么。",
+          "Now move every reward out as soon as it arrives. Keep everything else fixed. Recalculate year two and explain what changes and why.",
+        ),
+        change_checkpoints: [
+          text("按新条件列出两个计算基数", "Identified both new bases"),
+          text(
+            "比较改动前后的结果并解释原因",
+            "Compared the results and explained the change",
+          ),
+        ],
+        support: [
+          hint,
+          support[0],
+          text(
+            "把初始值和每年年初余额列在不同的列里。",
+            "Use separate columns for the initial amount and each opening balance.",
+          ),
+          text(
+            "两座果园各有 50 棵树。每年按初始数或当年年初数的 20% 补种，首年都种 10 棵，次年分别种 10 和 12 棵。",
+            "Two orchards start with 50 trees each. Adding 20% of the original or current count each year adds 10 trees to both in year one, then 10 and 12 in year two.",
+          ),
+        ],
+      },
     },
   };
 }

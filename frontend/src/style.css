@@ -2837,3 +2837,13 @@ p {
 }
 .hint-card + .hint-card { margin-top: 6px; }
 .workspace-grid.writing { grid-template-columns: 1fr; }
+
+.review-session {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 12px 0;
+}
+.lesson-note { padding-inline: clamp(14px, 3vw, 34px); }
+.review-banner .text-button { margin-left: 0; }
+.library-card > .text-button { margin-top: 12px; margin-right: 14px; }

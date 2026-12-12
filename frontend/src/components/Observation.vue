@@ -16,6 +16,13 @@ const explanation = ref(props.round.revision ?? "");
 const values = computed(() =>
   props.scene.inquiry!.map((x) => interpolate(props.scene.points, x)),
 );
+const intervals = computed(() => {
+  const [a, b, c] = props.scene.inquiry!;
+  return [
+    a + "–" + b + " " + props.scene.unit,
+    b + "–" + c + " " + props.scene.unit,
+  ];
+});
 const fmt = (n: number) =>
   n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
@@ -36,12 +43,16 @@ function compare() {
     <strong>{{
       t("先预测，再看曲线", "Predict before seeing the graph")
     }}</strong>
+    <p>
+      {{ scene.result_label }} ·
+      {{ t("哪一段增量更大？", "Which interval has the larger increase?") }}
+    </p>
     <div class="options">
       <button
         v-for="choice in [
-          t('前五年', 'First five years'),
+          intervals[0],
           t('一样多', 'Equal gains'),
-          t('后五年', 'Last five years'),
+          intervals[1],
           t('暂不确定', 'Unsure'),
         ]"
         :key="choice"
@@ -86,8 +97,8 @@ function compare() {
         <thead>
           <tr>
             <th>{{ scene.variable }}</th>
-            <th>{{ scene.result_label }}</th>
-            <th>{{ t("五年增量", "Five-year gain") }}</th>
+            <th>{{ scene.result_label }} ({{ scene.result_unit }})</th>
+            <th>{{ t("区间增量", "Increase") }}</th>
           </tr>
         </thead>
         <tbody>

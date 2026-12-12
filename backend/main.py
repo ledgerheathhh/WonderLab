@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -36,9 +37,52 @@ def db():
         connection.close()
 
 
+CONFLICT = '项目已更新或删除，请保留草稿并重新加载 / Project changed or deleted. Keep your draft and reload.'
+
+
+def check_history(previous: Project, project: Project):
+    old, new = previous.progress, project.progress
+    if not set(old.completed) <= set(new.completed):
+        raise HTTPException(409, CONFLICT)
+    reviews = {item.id for item in previous.course.review_items}
+    first_attempt = {'first', 'submitted_at', 'correct', 'assisted', 'help_level', 'confidence'}
+    for key, entry in old.rounds.items():
+        if not entry.submitted_at and not entry.completed_at:
+            continue
+        current = new.rounds.get(key)
+        if not current or (entry.completed_at and current.completed_at != entry.completed_at):
+            raise HTTPException(409, CONFLICT)
+        if entry.submitted_at and entry.model_dump(include=first_attempt) != current.model_dump(include=first_attempt):
+            raise HTTPException(409, CONFLICT)
+        if (entry.item_id or key) in reviews and entry.completed_at:
+            # A learner may correct the mistake log without moving the next due date.
+            editable = {'cause', 'check_action'}
+            if current.model_dump(exclude=editable) != entry.model_dump(exclude=editable):
+                raise HTTPException(409, CONFLICT)
+    if old.work and old.work.submitted_at:
+        fixed = {'first', 'submitted_at', 'initial_help', 'checks'} if not old.work.completed_at else None
+        if not new.work or old.work.model_dump(include=fixed) != new.work.model_dump(include=fixed):
+            raise HTTPException(409, CONFLICT)
+
+
 def store(project: Project):
-    project.updated_at = datetime.now(timezone.utc).isoformat()
     with db() as conn:
+        # Check and replace in the same transaction, including competing browser tabs.
+        conn.execute('BEGIN IMMEDIATE')
+        row = conn.execute('SELECT payload FROM projects WHERE id = ?', (project.id,)).fetchone()
+        if row:
+            previous = Project.model_validate_json(row[0])
+            if previous.version != project.version:
+                # A response may have been lost after the write succeeded.
+                if (previous.version == project.version + 1 and
+                        previous.model_copy(update={'version': project.version, 'updated_at': project.updated_at}) == project):
+                    return previous
+                raise HTTPException(409, CONFLICT)
+            check_history(previous, project)
+        elif project.version:
+            raise HTTPException(409, CONFLICT)
+        project.version += 1
+        project.updated_at = datetime.now(timezone.utc).isoformat()
         conn.execute('INSERT OR REPLACE INTO projects VALUES (?, ?, ?)', (project.id, project.model_dump_json(), project.updated_at))
     return project
 
@@ -75,7 +119,7 @@ def health():
 def projects():
     with db() as conn:
         rows = conn.execute('SELECT payload FROM projects ORDER BY updated_at DESC').fetchall()
-    return [json.loads(row[0]) for row in rows]
+    return [{'version': 0, **json.loads(row[0])} for row in rows]
 
 
 @app.put('/api/projects/{project_id}')
@@ -83,17 +127,45 @@ def put_project(project_id: str, project: Project):
     if project_id != project.id:
         raise HTTPException(400, 'Project ID mismatch')
     ids = {scene.id for scene in project.course.scenes}
-    round_ids = ids | {item.id for item in project.course.review_items}
-    if not set(project.progress.rounds) <= round_ids:
-        raise HTTPException(422, 'Invalid round ID')
-    if not set(project.progress.completed) <= ids or (project.progress.active and project.progress.active not in ids):
+    reviews = {item.id: item for item in project.course.review_items}
+    rounds = project.progress.rounds
+    pending = 0
+    for key, entry in rounds.items():
+        if key in ids or key in reviews:
+            if entry.item_id and entry.item_id != key:
+                raise HTTPException(422, 'Invalid round item')
+        else:
+            original = rounds.get(entry.item_id)
+            if (not re.fullmatch(r'review:[1-9][0-9]*', key) or not entry.repeated or entry.item_id not in reviews
+                    or not original or not original.completed_at):
+                raise HTTPException(422, 'Invalid round ID')
+        if key in ids:
+            continue
+        if not entry.completed_at:
+            pending += 1
+        elif entry.item_id:
+            item = reviews[entry.item_id]
+            choice = next((o for o in item.options if o.id == entry.first), None)
+            if (not entry.submitted_at or not entry.reason.strip() or not choice or choice.correct != entry.correct
+                    or not set(entry.checkpoints) <= set(item.checkpoints)):
+                raise HTTPException(422, 'Invalid review result')
+    if pending > 1:
+        raise HTTPException(422, 'Finish the current review first')
+    completed = project.progress.completed
+    if (len(set(completed)) != len(completed) or not set(completed) <= ids
+            or (project.progress.active and project.progress.active not in ids)):
         raise HTTPException(422, 'Invalid scene progress')
     return store(project)
 
 
 @app.delete('/api/projects/{project_id}')
-def delete_project(project_id: str):
+def delete_project(project_id: str, version: int | None = None):
     with db() as conn:
+        if version is not None:
+            conn.execute('BEGIN IMMEDIATE')
+            row = conn.execute('SELECT payload FROM projects WHERE id = ?', (project_id,)).fetchone()
+            if row and json.loads(row[0]).get('version', 0) != version:
+                raise HTTPException(409, CONFLICT)
         conn.execute('DELETE FROM projects WHERE id = ?', (project_id,))
     return {'ok': True}
 

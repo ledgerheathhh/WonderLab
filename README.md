@@ -54,9 +54,16 @@ The provider must support non-streaming `POST /chat/completions`. JSON mode is e
 
 Choose the interface language before generation to set the course language. Tutor replies follow the current interface language. Changing languages does not translate existing course content.
 
-Optionally describe what you want to do after the lesson. Quick exploration is the default. Go deeper adds a skippable precheck. New courses and the compound interest example support writing from memory, comparing your draft, and revising it. A review question becomes due two local calendar days after completing the transfer task.
+Optionally describe what you want to do after the lesson. Quick exploration is the default. Go deeper adds a skippable precheck. New courses and all three curated examples support writing from memory, comparing your draft, and revising it. A review question becomes due two local calendar days after completing the transfer task.
 
 Generation also sends the goal and depth to your provider. Asking Wonder about your draft once shares the task, objective, first draft and any verified excerpt with the model. Without a key or if the request fails, a built-in question is available.
+
+### Spaced review and independent work
+
+- Resume the last activity from the library. Review one due goal or a batch of up to three. Choose an answer, explain it, then check the reasoning. Correct mistakes, guesses, assisted answers or incomplete reasoning and try again tomorrow. An independent correct choice with all reasoning checks schedules intervals of 7 and 21 days. Three consecutive passes finish the cycle. Older single-question lessons retain their one review.
+- Optionally record a difficulty and a check for next time. Revisit and edit these in the path’s mistake log. Repeated cases are labeled.
+- After transfer, submit your own solution to reveal a changed requirement. The revision offers fewer hints. Revisit both versions and their hint levels in your library portfolio. Plan, reorder and link prerequisite lessons around your goal.
+- Local recall estimates do not affect scheduling. Notes, work and routes are stored with their project and deleted with it. If another tab changed the project, you can save a copy and reload the original.
 
 ### Input limits
 
@@ -95,7 +102,7 @@ Experiments use piecewise-linear interpolation between numeric data points and d
 
 Validation rejects some invalid activities, including experiments where every reachable input is correct or the result never changes. It does not verify all facts, semantic consistency, or teaching effectiveness. Older courses remain usable and are not automatically rewritten.
 
-The MVP does not include OCR, web scraping, accounts, multiple users, adaptive difficulty, adaptive spaced-review scheduling, sharing, generated HTML, or native Anthropic/Gemini API protocols.
+The MVP does not include OCR, web scraping, accounts, multiple users, adaptive difficulty, model-driven scheduling, sharing, generated HTML, or native Anthropic/Gemini API protocols.
 
 ## Development
 
@@ -137,6 +144,6 @@ git diff --check
 
 ### Git workflow
 
-Use `main` as the verified baseline and create `codex/<topic>` branches for changes. Check existing work before editing, preserve unrelated changes, and run checks appropriate to the task. Stage only relevant files and inspect the staged diff before committing. Merge verified changes into `main`; pushes, pull requests, and releases follow the specific task's instructions.
+Use `main` as the verified baseline and create `ledgerheath/YYYY-MM-DD-<feature>` branches for changes. Check existing work before editing, preserve unrelated changes, and run checks appropriate to the task. Stage only relevant files and inspect the staged diff before committing. Merge verified changes into `main`; pushes, pull requests, and releases follow the specific task's instructions.
 
 Dependencies, build output, local databases, and `.env*` files are excluded by `.gitignore`.

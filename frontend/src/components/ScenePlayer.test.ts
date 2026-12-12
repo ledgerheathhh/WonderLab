@@ -105,3 +105,25 @@ describe("teach-back from memory", () => {
     expect(html).toMatch(/value="missed"[^>]* selected/);
   });
 });
+
+describe("prediction before observation", () => {
+  it("hides the chart and reference across a reload and compares measured gains before revealing reasoning", async () => {
+    const { compoundExample } = await import("../compound");
+    const scene = compoundExample("en").course.scenes[0]!;
+    const render = (round: object) => renderToString(createSSRApp(ScenePlayer, { scene, progress, round }));
+    const before = await render({ reason: "Working on a prediction" });
+    expect(before).toContain("Working on a prediction");
+    expect(before).not.toContain("experiment-board");
+    expect(before).not.toContain(scene.explanation);
+    expect(before).not.toContain(scene.worked_example);
+    const prediction = { first: "Equal gains", reason: "Same rate", submitted_at: "2026-12-12T00:00:00Z" };
+    const observing = await render(prediction);
+    expect(observing).toContain("experiment-board");
+    expect(observing).toContain("Same rate");
+    expect(observing).toContain("<table");
+    expect(observing).not.toContain(scene.explanation);
+    const reasoning = await render({ ...prediction, reference_seen: true, revision: "Base changes" });
+    expect(reasoning).toContain(scene.explanation);
+    expect(reasoning).toContain(scene.worked_example);
+  });
+});

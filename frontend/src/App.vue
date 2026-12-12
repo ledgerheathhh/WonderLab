@@ -38,7 +38,20 @@ import { example, exampleCards } from "./examples";
 import { request, saveProject } from "./api";
 import { loadSettings, storeSettings } from "./settings";
 import ReviewCard from "./components/ReviewCard.vue";
-import { reviewDate } from "./learning";
+import Creation from "./components/Creation.vue";
+import RetentionCheck from "./components/RetentionCheck.vue";
+import Portfolio from "./components/Portfolio.vue";
+import MistakeNote from "./components/MistakeNote.vue";
+import MistakeLog from "./components/MistakeLog.vue";
+import { projectSaves } from "./projectSaves";
+import {
+  dueReviews,
+  reviewBatch,
+  reviewDate,
+  reviewHistory,
+  independentPass,
+  type ReviewTask,
+} from "./learning";
 import type { LearningRound, Project, Scene, Settings } from "./types";
 const view = ref<"home" | "library" | "path" | "workspace" | "review">("home"),
   projects = ref<Project[]>([]),
@@ -59,7 +72,6 @@ const inputMode = ref<"text" | "pdf" | "topic">("text"),
   generating = ref(false),
   loading = ref(true),
   error = ref(""),
-  savedStatus = ref(""),
   deleteTarget = ref<Project | null>(null);
 const uploadInput = ref<HTMLInputElement>(),
   importAbort = ref<AbortController | null>(null);
@@ -94,21 +106,19 @@ onUnmounted(() => {
   clearTimeout(midnight);
   document.removeEventListener("visibilitychange", updateClock);
 });
-const due = computed(() =>
-  projects.value
-    .flatMap((p) => {
-      const date = reviewDate(p);
-      return date && date.getTime() <= now.value
-        ? [{ project: p, date: date.getTime() }]
-        : [];
-    })
-    .sort((a, b) => a.date - b.date),
+const due = computed(() => dueReviews(projects.value, now.value));
+const batch = ref<ReviewTask[]>([]);
+const position = ref(0);
+const finishing = ref(false);
+const continueOldest = ref(false);
+const task = computed(() =>
+  view.value === "review" ? batch.value[position.value] : undefined,
 );
 const nextReview = computed(() => project.value && reviewDate(project.value));
-const review = computed(() => project.value?.course.review_items?.[0]);
-const roundId = computed(() =>
-  view.value === "review" ? review.value?.id : scene.value?.id,
+const review = computed(
+  () => task.value?.item ?? project.value?.course.review_items?.[0],
 );
+const roundId = computed(() => task.value?.roundId ?? scene.value?.id);
 const round = computed(() => {
   if (!roundId.value) return;
   if (
@@ -122,8 +132,12 @@ const round = computed(() => {
 });
 function record(patch: LearningRound) {
   if (!project.value || !roundId.value || !round.value) return;
+  updateRound(roundId.value, patch);
+}
+function updateRound(id: string, patch: LearningRound) {
+  if (!project.value) return;
   const rounds = (project.value.progress.rounds ??= {});
-  rounds[roundId.value] = { ...round.value, ...patch };
+  rounds[id] = { ...rounds[id], ...patch };
   persist();
 }
 const writing = computed(
@@ -150,19 +164,73 @@ function showSource() {
   }
   sourceOpen.value = true;
 }
-function startReview(p: Project) {
-  openProject(p);
-  view.value = "review";
+function beginBatch(size: 1 | 3, selected?: Project) {
+  const choices = selected
+    ? due.value.filter((r) => r.project.id === selected.id)
+    : due.value;
+  batch.value = reviewBatch(choices, size, !selected && continueOldest.value);
+  position.value = 0;
+  if (!batch.value.length) return;
+  continueOldest.value =
+    size === 1 && batch.value[0].project.id !== due.value[0].project.id;
+  beginTask(batch.value[0]);
 }
-async function finishReview() {
-  if (!round.value?.submitted_at || !project.value) return;
-  const current = project.value;
-  record({
-    completed_at: round.value.completed_at || new Date().toISOString(),
+function beginTask(entry: ReviewTask) {
+  openProject(entry.project);
+  view.value = "review";
+  if (!round.value?.started_at) {
+    record({
+      started_at: new Date().toISOString(),
+      item_id: entry.item.id,
+      repeated: entry.repeated,
+    });
+  }
+}
+function clarifyReview(note: string) {
+  const item = task.value?.item;
+  const items = project.value?.course.review_items;
+  if (!items || !item || items.some((i) => i.source_id === item.id)) return;
+  items.push({
+    ...item,
+    id: crypto.randomUUID(),
+    source_id: item.id,
+    context: item.context + "\n" + note,
   });
-  const saved = await saves;
-  if (project.value === current && view.value === "review" && saved)
-    navigate("library");
+  persist();
+}
+// Reuse the exact completion time on retry, even if only the response was lost.
+const unfinishedSaves = new Map<string, { id: string; at: string }>();
+async function finishReview() {
+  if (
+    finishing.value ||
+    !round.value?.submitted_at ||
+    !project.value ||
+    !task.value
+  )
+    return;
+  finishing.value = true;
+  const current = project.value;
+  const id = task.value.roundId;
+  const retry = unfinishedSaves.get(current.id);
+  const completed_at = retry?.id === id ? retry.at : new Date().toISOString();
+  const snapshot = JSON.parse(JSON.stringify(current)) as Project;
+  snapshot.progress.rounds![id].completed_at = completed_at;
+  const saved = await storage.save(snapshot);
+  finishing.value = false;
+  if (!saved) {
+    unfinishedSaves.set(current.id, { id, at: completed_at });
+    // Keep a failed completion resumable without advancing its schedule.
+    const local = projects.value.find((p) => p.id === current.id);
+    if (local?.progress.rounds?.[id]?.completed_at === completed_at)
+      delete local.progress.rounds[id].completed_at;
+    return;
+  }
+  unfinishedSaves.delete(current.id);
+  if (project.value !== current || view.value !== "review") return;
+  current.progress.rounds![id].completed_at = completed_at;
+  const next = batch.value[++position.value];
+  if (next) beginTask(next);
+  else navigate("library");
 }
 const finished = computed(
   () =>
@@ -231,33 +299,67 @@ async function load() {
   }
 }
 onMounted(load);
-let lastSave = 0;
-let saves = Promise.resolve(true);
+const storage = projectSaves(projects, project);
+const saveErrors = computed(() =>
+  projects.value.filter((p) =>
+    ["failed", "conflict"].includes(storage.state.get(p.id) ?? ""),
+  ),
+);
+const savedStatus = computed(() => {
+  const status = project.value && storage.state.get(project.value.id);
+  if (status === "saving") return t("正在保存…", "Saving…");
+  if (status === "failed")
+    return t("保存失败，请点击重试", "Save failed. Click to retry");
+  if (status === "conflict") return t("版本冲突", "Version conflict");
+  if (status === "saved") return t("已保存在本机", "Saved on this device");
+  return "";
+});
 function persist() {
-  if (!project.value) return;
-  const snapshot = JSON.parse(JSON.stringify(project.value)) as Project;
-  const currentSave = ++lastSave;
-  const index = projects.value.findIndex((p) => p.id === snapshot.id);
-  if (index >= 0) projects.value[index] = snapshot;
-  savedStatus.value = t("正在保存…", "Saving…");
-  saves = saves.then(async () => {
-    try {
-      const result = await saveProject(snapshot);
-      if (currentSave !== lastSave) return true;
-      const i = projects.value.findIndex((p) => p.id === result.id);
-      if (i >= 0) projects.value[i] = result;
-      else projects.value.unshift(result);
-      savedStatus.value = t("已保存在本机", "Saved on this device");
-      return true;
-    } catch {
-      if (currentSave !== lastSave) return false;
-      savedStatus.value = t(
-        "保存失败，请点击重试",
-        "Save failed. Click to retry",
-      );
-      return false;
-    }
-  });
+  if (project.value) storage.save(project.value);
+}
+function retrySave(p: Project) {
+  const retry = unfinishedSaves.get(p.id);
+  if (retry && p.progress.rounds?.[retry.id]?.submitted_at) {
+    if (project.value?.id !== p.id || task.value?.roundId !== retry.id)
+      beginBatch(1, p);
+    if (project.value?.id === p.id && task.value?.roundId === retry.id)
+      return finishReview();
+  }
+  return storage.save(p);
+}
+async function preserveDraft(p: Project) {
+  const draft = project.value?.id === p.id ? project.value : p;
+  try {
+    const copy = await saveProject({
+      ...draft,
+      course: {
+        ...draft.course,
+        title: draft.course.title.slice(0, 150) + t(" · 草稿副本", " · Copy"),
+      },
+      id: crypto.randomUUID(),
+      version: 0,
+    });
+    projects.value.unshift(copy);
+    await storage.flush();
+    const latest = await request<Project[]>("/projects");
+    const original = latest.find((item) => item.id === p.id);
+    projects.value = projects.value.filter((item) => item.id !== p.id);
+    if (original) projects.value.push(original);
+    storage.state.delete(p.id);
+    unfinishedSaves.delete(p.id);
+    openProject(copy);
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+async function openWork(p: Project) {
+  openProject(p);
+  await nextTick();
+  document.getElementById("creation")?.scrollIntoView();
+}
+function resumeLesson(p: Project) {
+  openProject(p);
+  selectScene(p.progress.active || p.course.scenes[0].id);
 }
 async function startExample(index: number) {
   error.value = "";
@@ -406,8 +508,14 @@ function reorder(index: number, delta: number) {
 async function remove() {
   if (!deleteTarget.value) return;
   try {
-    await saves;
-    await request(`/projects/${deleteTarget.value.id}`, { method: "DELETE" });
+    await storage.flush();
+    const latest = projects.value.find((p) => p.id === deleteTarget.value?.id);
+    if (!latest) return;
+    await request(`/projects/${latest.id}?version=${latest.version ?? 0}`, {
+      method: "DELETE",
+    });
+    storage.state.delete(latest.id);
+    unfinishedSaves.delete(latest.id);
     projects.value = projects.value.filter(
       (p) => p.id !== deleteTarget.value!.id,
     );
@@ -562,6 +670,36 @@ async function remove() {
         </button>
       </div>
       <div
+        v-for="p in saveErrors"
+        :key="p.id"
+        class="global-error"
+        role="alert"
+      >
+        {{ p.course.title }}
+        <template v-if="storage.state.get(p.id) === 'conflict'">
+          {{
+            t(
+              "其他页面已修改或删除此课。本页保留了草稿。",
+              "Another tab changed or deleted this lesson. Your draft is still here.",
+            )
+          }}
+          <button class="text-button" @click="preserveDraft(p)">
+            {{ t("另存草稿并重新加载原课", "Keep a copy and reload original") }}
+          </button>
+        </template>
+        <template v-else>
+          {{
+            t(
+              "尚未保存，离开页面前请重试。",
+              "Unsaved changes. Retry before leaving this page.",
+            )
+          }}
+          <button class="text-button" @click="retrySave(p)">
+            {{ t("重试保存", "Retry save") }}
+          </button>
+        </template>
+      </div>
+      <div
         v-if="(view === 'home' || view === 'library') && due[0]"
         class="review-banner"
       >
@@ -570,8 +708,24 @@ async function remove() {
           >{{ due[0].project.course.title }} · {{ due.length }}
           {{ t("题待复习", "due for review") }}</span
         >
-        <button class="button primary" @click="startReview(due[0].project)">
-          {{ t("开始复习", "Start review") }}
+        <button class="button primary" @click="beginBatch(3)">
+          {{
+            due.length === 1
+              ? due[0].unfinished
+                ? t("继续上次复习", "Resume review")
+                : t("开始复习", "Start review")
+              : t("先做", "Review") +
+                " " +
+                Math.min(3, due.length) +
+                t(" 题", " now")
+          }}
+        </button>
+        <button
+          v-if="due.length > 1"
+          class="text-button"
+          @click="beginBatch(1)"
+        >
+          {{ t("只做一道", "Just one") }}
         </button>
       </div>
       <div v-if="view === 'home'" class="page home-page">
@@ -885,10 +1039,10 @@ async function remove() {
                       i === 0
                         ? t("实验 + 讲解 + 迁移", "Experiment + teach + apply")
                         : i === 2
-                          ? t("决策 + 排序", "Decision + ordering")
+                          ? t("排序 + 讲解 + 迁移", "Order + teach + apply")
                           : t(
-                              "实验 + 决策 + 排序",
-                              "Experiment + decision + ordering",
+                              "实验 + 对比 + 迁移",
+                              "Experiment + compare + apply",
                             )
                     }}</span
                   ><span
@@ -978,6 +1132,8 @@ async function remove() {
             {{ t("开始探索", "Start exploring") }}<ArrowRight :size="16" />
           </button>
         </div>
+        <RetentionCheck :projects="projects" />
+        <Portfolio :projects="projects" @open="openWork" />
         <div class="library-grid">
           <article v-for="p in projects" :key="p.id" class="library-card">
             <div class="library-card-top">
@@ -1012,9 +1168,19 @@ async function remove() {
               </button>
             </div>
             <button
+              v-if="
+                p.progress.active &&
+                p.progress.completed.length < p.course.scenes.length
+              "
+              class="text-button"
+              @click="resumeLesson(p)"
+            >
+              {{ t("继续上次", "Resume activity") }}
+            </button>
+            <button
               v-if="due.some((entry) => entry.project.id === p.id)"
               class="text-button"
-              @click="startReview(p)"
+              @click="beginBatch(1, p)"
             >
               {{ t("复习这门课", "Review this lesson") }}
             </button>
@@ -1088,33 +1254,61 @@ async function remove() {
               <p v-for="activity in project.course.scenes" :key="activity.id">
                 {{ activity.title }} ·
                 {{
-                  project.progress.rounds?.[activity.id]?.assisted
-                    ? t("初答前查看了帮助", "Used help before answering")
-                    : t("初答前未查看帮助", "No help before answering")
+                  !project.progress.rounds?.[activity.id]?.submitted_at
+                    ? t("未记录初答", "No first attempt recorded")
+                    : project.progress.rounds?.[activity.id]?.assisted
+                      ? t("初答前查看了帮助", "Used help before answering")
+                      : t("初答前未查看帮助", "No help before answering")
                 }}
                 <span v-if="project.progress.rounds?.[activity.id]?.help_level">
                   · {{ t("最高帮助级别", "Highest help level") }}
                   {{ project.progress.rounds[activity.id]?.help_level }}/4
                 </span>
               </p>
-              <p v-if="project.progress.rounds?.[review.id]?.completed_at">
-                {{ review.title }} ·
+              <p
+                v-for="entry in reviewHistory(project).filter(
+                  (e) => e.round.completed_at,
+                )"
+                :key="entry.roundId"
+              >
+                {{ entry.item.title }} ·
                 {{
-                  project.progress.rounds[review.id]?.correct
-                    ? t("首答选对", "Correct first choice")
-                    : t("首答选错", "Incorrect first choice")
+                  entry.round.repeated
+                    ? t("重练", "Repeated")
+                    : t("新题", "New")
+                }}
+                ·
+                {{
+                  independentPass(entry.item, entry.round)
+                    ? t(
+                        "独立选对并自查完整",
+                        "Independent choice and full self-check",
+                      )
+                    : entry.round.correct
+                      ? t("选对，需再验证", "Correct choice, verify again")
+                      : t("首答选错", "Incorrect first choice")
                 }}
               </p>
-              <p>
+              <p v-if="nextReview">
+                {{ t("下次复习", "Next review") }} ·
                 {{
-                  nextReview
-                    ? t("复习日期", "Review date") +
-                      " · " +
-                      nextReview.toLocaleDateString(
-                        language === "zh" ? "zh-CN" : "en",
-                      )
-                    : t("复习已完成", "Review complete")
+                  nextReview.toLocaleDateString(
+                    language === "zh" ? "zh-CN" : "en",
+                  )
                 }}
+                {{
+                  project.course.learning_goals?.[review.goal_indices?.[0] ?? 0]
+                }}
+                <button
+                  class="text-button"
+                  v-if="nextReview.getTime() <= now"
+                  @click="beginBatch(1, project)"
+                >
+                  {{ t("复习这门课", "Review this lesson") }}
+                </button>
+              </p>
+              <p v-else-if="reviewHistory(project).length">
+                {{ t("本轮复习已完成", "Review cycle complete") }}
               </p>
             </template>
             <p v-else>
@@ -1187,6 +1381,22 @@ async function remove() {
             </button>
           </article>
         </div>
+        <MistakeLog :project="project" @record="updateRound" />
+        <Creation
+          v-if="project.course.creation"
+          :key="project.id"
+          :project="project"
+          :projects="projects"
+          @work="
+            project.progress.work = $event;
+            persist();
+          "
+          @route="
+            project.progress.route = $event;
+            persist();
+          "
+          @open="openProject"
+        />
         <button class="saved-status" @click="persist">
           {{
             savedStatus ||
@@ -1205,17 +1415,37 @@ async function remove() {
           <button class="back-link" @click="navigate('library')">
             <ArrowLeft :size="16" />{{ t("返回学习库", "Back to library") }}
           </button>
-          <button class="saved-status" @click="persist">
+          <button
+            class="saved-status"
+            :disabled="finishing"
+            @click="retrySave(project)"
+          >
             {{ savedStatus || t("保存在本机", "Saved locally") }}
           </button>
         </div>
-        <ReviewCard
-          :key="project.id"
-          :item="review"
-          :round="round"
-          @record="record"
-          @finish="finishReview"
-        />
+        <p class="eyebrow">
+          {{ t("本次复习", "Review session") }} · {{ position + 1 }} /
+          {{ batch.length }}
+        </p>
+        <fieldset class="review-session" :disabled="finishing">
+          <ReviewCard
+            :key="JSON.stringify([project.id, roundId])"
+            :project="project"
+            :item="review"
+            :round="round"
+            @record="record"
+            @finish="finishReview"
+            @clarify="clarifyReview"
+          />
+        </fieldset>
+        <button
+          v-if="position + 1 < batch.length"
+          class="text-button"
+          :disabled="finishing"
+          @click="beginTask(batch[++position])"
+        >
+          {{ t("先跳过，保留本题", "Skip and keep due") }}
+        </button>
       </div>
       <div
         v-else-if="view === 'workspace' && project && scene"
@@ -1232,7 +1462,7 @@ async function remove() {
         </div>
         <div class="workspace-grid" :class="{ writing }">
           <section class="activity-panel">
-            <div class="activity-tabs">
+            <div class="activity-tabs" v-if="!writing">
               <button
                 v-for="(s, i) in project.course.scenes"
                 :key="s.id"
@@ -1285,6 +1515,14 @@ async function remove() {
               @answer="answer"
               @draft="saveDraft"
               @next="next"
+            />
+            <MistakeNote
+              v-if="round"
+              :key="scene.id"
+              class="lesson-note"
+              :scene="scene"
+              :round="round"
+              @record="record"
             />
             <details
               v-if="

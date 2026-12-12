@@ -42,11 +42,30 @@ COURSE['scenes'].insert(2, dict(COURSE['scenes'][-1], id='teach', phase='practic
 for activity in COURSE['scenes']:
     activity['goal_indices'] = [0, 1]
     activity['support'] = ['Water changes state.', 'Compare the temperatures.', 'Warm breath condenses on a cold mirror.']
-COURSE['review_items'] = [dict(COURSE['scenes'][0], id='review', phase=None, goal_indices=[0],
-                               title='Morning dew', introduction='', worked_example='', support=[],
-                               context='Water vapor cools into droplets on grass overnight. Which change occurred?',
-                               explanation='Vapor became liquid on cool grass.', quote='',
-                               checkpoints=['Identify the change of state.'])]
+COURSE['review_items'] = [
+    dict(id=key, type='decision', title=title, goal_indices=[0],
+         objective='Identify the change of state.', context=context, quote='',
+         explanation=explanation, hint='Compare the initial and final states.',
+         options=[dict(id='yes', text='Condensation', correct=condenses, feedback=explanation),
+                  dict(id='no', text='Evaporation', correct=not condenses, feedback=explanation)],
+         checkpoints=['Identify the change of state.'])
+    for key, title, context, condenses, explanation in [
+        ('review', 'Morning dew', 'Water vapor cools into droplets on grass. Which change occurred?',
+         True, 'Vapor became liquid on cool grass.'),
+        ('laundry', 'Laundry', 'Water on a warm shirt turns to vapor in the sun. What happened?',
+         False, 'The water changed from liquid to vapor.'),
+        ('window', 'A train window', 'Moisture in warm breath forms mist on a cold window. What happened?',
+         True, 'Water vapor cooled and formed droplets.'),
+    ]
+]
+COURSE['creation'] = {
+    'task': 'Design a model showing how clouds form.',
+    'checkpoints': ['Identify a source of moisture.', 'Explain the effect of cooling.'],
+    'change': 'What changes when the air stays warm?',
+    'change_checkpoints': ['Describe how temperature affects droplet formation.'],
+    'support': ['Where does the moisture come from?', 'Water can change state.',
+                'Trace a drop from warm water into the air.', 'Vapor forms droplets on a cool lid.'],
+}
 SETTINGS = {'base_url': 'https://provider.example/v1', 'model': 'example-model', 'api_key': 'secret-test-key', 'json_mode': True}
 
 
@@ -468,4 +487,182 @@ def test_invalid_follow_up_uses_fixed_question(client, mock_ai, monkeypatch, ans
 def test_review_must_use_a_new_question():
     review = dict(COURSE['review_items'][0], context=COURSE['scenes'][-1]['question'])
     with pytest.raises(ValueError, match='Invalid review item'):
-        GeneratedCourse.model_validate({**COURSE, 'review_items': [review]})
+        GeneratedCourse.model_validate({**COURSE, 'review_items': [review, *COURSE['review_items'][1:]]})
+
+
+def test_generation_includes_new_reviews_and_creation_in_one_call(client, monkeypatch):
+    calls = []
+    async def reply(settings, messages, structured):
+        calls.append(messages)
+        return json.dumps(COURSE)
+    monkeypatch.setattr(ai, 'complete', reply)
+    result = generate(client).json()
+    assert len(calls) == 1
+    assert 'THREE review_items' in calls[0][0]['content']
+    assert len({item['context'] for item in result['course']['review_items']}) == 3
+    assert result['course']['creation'] == COURSE['creation']
+
+
+@pytest.mark.parametrize('issue', ['ID', 'context', 'goal', 'rewrite', 'support', 'change', 'missing'])
+def test_reject_ambiguous_variants_and_incomplete_creations(issue):
+    course = json.loads(json.dumps(COURSE))
+    first, second, _ = course['review_items']
+    task = course['creation']
+    if issue == 'ID':
+        second['id'] = first['id']
+    elif issue == 'context':
+        second['context'] = '   ' + first['context'].replace(' ', '  ')
+    elif issue == 'goal':
+        second['goal_indices'] = [1]
+    elif issue == 'rewrite':
+        second['source_id'] = first['id']
+    elif issue == 'support':
+        task['support'][3] = ' '
+    elif issue == 'change':
+        task['change'] = task['task']
+    else:
+        del course['creation']
+    with pytest.raises(ValueError):
+        GeneratedCourse.model_validate(course)
+
+
+def test_generated_inquiry_is_guided_and_mutually_exclusive():
+    course = json.loads(json.dumps(COURSE))
+    scene = course['scenes'][0]
+    del scene['options'], scene['context']
+    scene.update(type='experiment', variable='Time', unit='s', result_label='Distance', result_unit='m',
+                 min=0, max=10, step=1, points=[{'x': 0, 'y': 0}, {'x': 10, 'y': 30}], inquiry=[0, 5, 10])
+    assert GeneratedCourse.model_validate(course).scenes[0].inquiry == (0, 5, 10)
+    for patch in (dict(inquiry=[0, 3, 6]), dict(target_min=1), dict(phase='practice'),
+                  dict(points=[{'x': 0, 'y': 30}, {'x': 10, 'y': 0}])):
+        with pytest.raises(ValueError):
+            GeneratedCourse.model_validate({**course, 'scenes': [{**scene, **patch}, *course['scenes'][1:]]})
+
+
+def test_previous_project_has_initial_version_and_single_review(client):
+    course = dict(COURSE, review_items=COURSE['review_items'][:1])
+    del course['creation']
+    project = dict(id='old', course=course, progress={'rounds': {'review': {'completed_at': '2026-12-01'}}},
+                   source=SOURCE, source_kind='text', source_name='Notes', updated_at='')
+    with main.db() as conn:
+        conn.execute('INSERT INTO projects VALUES (?, ?, ?)', ('old', json.dumps(project), ''))
+    old = client.get('/api/projects').json()[0]
+    assert old['version'] == 0
+    saved = client.put('/api/projects/old', json=old).json()
+    assert saved['version'] == 1
+    assert len(saved['course']['review_items']) == 1
+    assert saved['progress']['rounds']['review']['completed_at'] == '2026-12-01'
+
+
+def test_competing_writes_retry_and_deletion(client, mock_ai):
+    from concurrent.futures import ThreadPoolExecutor
+    project = generate(client).json()
+    url = '/api/projects/' + project['id']
+    def save(active):
+        return client.put(url, json={**project, 'progress': {'active': active}})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(save, ['teach', 'order']))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    winner = next(r.json() for r in results if r.status_code == 200)
+    assert winner['version'] == project['version'] + 1
+    assert save(winner['progress']['active']).json() == winner
+    assert client.delete(url, params={'version': project['version']}).status_code == 409
+    assert client.get('/api/projects').json() == [winner]
+    assert client.delete(url, params={'version': winner['version']}).status_code == 200
+    assert client.put(url, json=winner).status_code == 409
+    assert client.get('/api/projects').json() == []
+
+
+def test_repeat_history_preserves_submissions_and_allows_log_corrections(client, mock_ai):
+    project = generate(client).json()
+    url = '/api/projects/' + project['id']
+    project['course']['review_items'][2]['source_id'] = 'review'
+    entry = dict(item_id='review', first='no', reason='I thought nothing changed.', correct=False,
+                 cause='unknown', submitted_at='2026-12-11T00:00:00Z', completed_at='2026-12-11T00:05:00Z')
+    project['progress']['rounds'] = {'review': entry}
+    project = client.put(url, json=project).json()
+    rounds = project['progress']['rounds']
+    rounds['review'].update(cause='confusion', check_action='Check the temperature.')
+    rounds['review:2'] = dict(item_id='review', repeated=True, started_at='2026-12-12T00:00:00Z')
+    saved = client.put(url, json=project).json()
+    assert saved['course']['review_items'][2]['source_id'] == 'review'
+    assert saved['progress']['rounds']['review']['cause'] == 'confusion'
+    assert saved['progress']['rounds']['review:2']['started_at'] == rounds['review:2']['started_at']
+    saved['progress']['rounds']['review:2'].update(
+        first='yes', correct=True, reason='The vapor cooled.', correction='Consider both phases.',
+        submitted_at='2026-12-12T00:01:00Z', completed_at='2026-12-12T00:02:00Z')
+    final = client.put(url, json=saved).json()
+    assert client.put(url, json=saved).json() == final
+    assert len(final['progress']['rounds']) == 2
+    final['progress']['rounds']['review:2']['completed_at'] = ''
+    assert client.put(url, json=final).status_code == 409
+    assert client.get('/api/projects').json()[0]['progress']['rounds']['review:2']['completed_at'] == '2026-12-12T00:02:00Z'
+
+
+@pytest.mark.parametrize('rounds', [
+    {'missing': {}}, {'review:2': {'repeated': True, 'item_id': 'review'}},
+    {'review': {'item_id': 'laundry'}}, {'review': {}, 'window': {}},
+    {'review': {'item_id': 'review', 'completed_at': '2026-12-12'}},
+])
+def test_invalid_round_history(client, mock_ai, rounds):
+    project = generate(client).json()
+    project['progress']['rounds'] = rounds
+    assert client.put('/api/projects/' + project['id'], json=project).status_code == 422
+
+
+def test_creation_drafts_changes_and_route_do_not_leak_into_chat(client, mock_ai, monkeypatch):
+    project = generate(client).json()
+    url = '/api/projects/' + project['id']
+    project['progress'].update(
+        work={'draft': 'Private draft', 'initial_help': 3},
+        route={'goal': 'Trace moisture', 'project_ids': ['deleted-course']},
+        rounds={'choose': {'check_action': 'Private reminder'}})
+    draft = client.put(url, json=project).json()
+    assert draft['progress']['work']['draft'] == 'Private draft'
+    assert draft['progress']['route']['project_ids'] == ['deleted-course']
+    draft['progress']['work'].update(draft='', first='Private design', submitted_at='2026-12-01')
+    assert client.put(url, json=draft).status_code == 422
+    draft['progress']['work']['checks'] = COURSE['creation']['checkpoints']
+    submitted = client.put(url, json=draft).json()
+    submitted['progress']['work'].update(revision='Private change', revision_help=1, completed_at='2026-12-02',
+                                         change_checks=COURSE['creation']['change_checkpoints'])
+    final = client.put(url, json=submitted).json()
+    assert final['progress']['work']['first'] == 'Private design'
+    assert final['progress']['work']['revision_help'] == 1
+    final['progress']['work']['first'] = 'Rewrite'
+    assert client.put(url, json=final).status_code == 409
+    calls = []
+    async def capture(settings, messages):
+        calls.extend(messages)
+        return 'Explain your example.'
+    monkeypatch.setattr(main, 'complete', capture)
+    stored = client.get('/api/projects').json()[0]
+    body = dict(project=stored, settings=SETTINGS, scene_id='choose', question='What should I do?')
+    assert client.post('/api/chat', json=body).status_code == 200
+    sent = json.dumps(calls, ensure_ascii=False)
+    for private in ['Private', 'deleted-course', 'Trace moisture', 'Morning dew', COURSE['creation']['change']]:
+        assert private not in sent
+    assert client.delete(url).status_code == 200
+    assert client.get('/api/projects').json() == []
+
+
+def test_student_can_revise_without_relabeling_assisted_first_answer(client, mock_ai):
+    project = generate(client).json()
+    url = '/api/projects/' + project['id']
+    project['progress']['rounds']['transfer'] = dict(
+        first='My draft', submitted_at='2026-12-12', assisted=True, help_level=3, reference_seen=True)
+    saved = client.put(url, json=project).json()
+    saved['progress']['rounds']['transfer'].update(assisted=False, help_level=0)
+    assert client.put(url, json=saved).status_code == 409
+    saved['progress']['rounds']['transfer'].update(assisted=True, help_level=3, revision='New explanation')
+    assert client.put(url, json=saved).status_code == 200
+    final = client.get('/api/projects').json()[0]['progress']['rounds']['transfer']
+    assert (final['first'], final['revision'], final['assisted']) == ('My draft', 'New explanation', True)
+
+
+def test_route_rejects_itself_or_duplicate_prerequisites(client, mock_ai):
+    project = generate(client).json()
+    url = '/api/projects/' + project['id']
+    for ids in [[project['id']], ['intro', 'intro']]:
+        project['progress']['route'] = {'goal': 'Model clouds', 'project_ids': ids}
+        assert client.put(url, json=project).status_code == 422

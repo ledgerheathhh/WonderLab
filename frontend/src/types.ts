@@ -28,9 +28,9 @@ export interface Experiment extends BaseScene {
   max: number;
   step: number;
   points: { x: number; y: number }[];
-  inquiry?: [number, number, number];
-  target_min?: number;
-  target_max?: number;
+  inquiry?: [number, number, number] | null;
+  target_min?: number | null;
+  target_max?: number | null;
 }
 export interface Decision extends BaseScene {
   type: "decision";
@@ -59,11 +59,31 @@ export interface Course {
   learning_goals?: string[];
   scenes: Scene[];
   review_items?: ReviewItem[];
+  creation?: {
+    task: string;
+    checkpoints: string[];
+    change: string;
+    change_checkpoints: string[];
+    support: string[];
+  } | null;
 }
 export interface ReviewItem extends Decision {
+  source_id?: string | null;
   checkpoints: string[];
 }
 export interface LearningRound {
+  item_id?: string;
+  started_at?: string;
+  cause?:
+    | "prerequisite"
+    | "confusion"
+    | "application"
+    | "oversight"
+    | "unknown"
+    | null;
+  check_action?: string;
+  repeated?: boolean;
+  correction?: string;
   help_level?: number;
   diagnostic_choice?: string | null;
   blank_recall?: boolean;
@@ -82,6 +102,18 @@ export interface LearningRound {
   reference_seen?: boolean;
 }
 export interface Progress {
+  work?: {
+    draft?: string;
+    first?: string;
+    revision?: string;
+    initial_help?: number;
+    revision_help?: number;
+    checks?: string[];
+    change_checks?: string[];
+    submitted_at?: string;
+    completed_at?: string;
+  } | null;
+  route?: { goal: string; project_ids: string[] } | null;
   rounds?: Record<string, LearningRound>;
   completed: string[];
   active: string;
@@ -89,6 +121,7 @@ export interface Progress {
   answers: Record<string, string | number | string[]>;
 }
 export interface Project {
+  version?: number;
   id: string;
   source: string;
   source_name: string;

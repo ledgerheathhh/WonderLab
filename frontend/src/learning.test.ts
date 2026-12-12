@@ -38,6 +38,7 @@ describe("compounding pilot", () => {
 
   it("uses local midnight two calendar days after transfer, independent of navigation and order", () => {
     const project = compoundExample("zh");
+    project.course.review_items = project.course.review_items!.slice(0, 1);
     const rounds = project.progress.rounds!;
     rounds.guild = firstAttempt({}, "draft");
     expect(reviewDate(project)).toBeUndefined();
