@@ -15,7 +15,7 @@ const props = defineProps<{
   scene: Scene;
   settings: Settings;
 }>();
-const emit = defineEmits<{ settings: []; source: [] }>();
+const emit = defineEmits<{ settings: []; source: []; help: [] }>();
 const messages = ref<{ role: string; content: string }[]>([]),
   question = ref(""),
   busy = ref(false),
@@ -41,6 +41,7 @@ async function ask(text = question.value) {
     emit("settings");
     return;
   }
+  emit("help");
   const version = contextVersion,
     history = messages.value.slice(-8);
   controller = new AbortController();
@@ -104,7 +105,7 @@ async function ask(text = question.value) {
         </p>
       </div>
       <details :key="scene.id" class="hint-card">
-        <summary>
+        <summary @click="emit('help')">
           <Lightbulb :size="18" />
           <strong>{{ t("需要时再看提示", "Show a hint when needed") }}</strong>
         </summary>

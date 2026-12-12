@@ -70,6 +70,9 @@ def put_project(project_id: str, project: Project):
     if project_id != project.id:
         raise HTTPException(400, 'Project ID mismatch')
     ids = {scene.id for scene in project.course.scenes}
+    round_ids = ids | {item.id for item in project.course.review_items}
+    if not set(project.progress.rounds) <= round_ids:
+        raise HTTPException(422, 'Invalid round ID')
     if not set(project.progress.completed) <= ids or (project.progress.active and project.progress.active not in ids):
         raise HTTPException(422, 'Invalid scene progress')
     return store(project)
@@ -114,7 +117,7 @@ async def generate(request: GenerateRequest, connection: Request):
     if await connection.is_disconnected():
         raise HTTPException(499, 'Client disconnected')
     project = Project(id=str(uuid4()), source=request.source, source_name=request.source_name,
-                      source_kind=request.source_kind, course=course, progress={'active': course.scenes[0].id}, updated_at='')
+                      source_kind=request.source_kind, course=course.model_dump(), progress={'active': course.scenes[0].id}, updated_at='')
     return store(project)
 
 

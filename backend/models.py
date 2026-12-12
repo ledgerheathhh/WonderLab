@@ -39,7 +39,7 @@ class Point(BaseModel):
     y: float = Field(allow_inf_nan=False)
 
 
-class Experiment(BaseScene):
+class ExperimentData(BaseScene):
     type: Literal['experiment']
     variable: str = Field(min_length=1, max_length=100)
     unit: str = Field(max_length=40)
@@ -49,18 +49,27 @@ class Experiment(BaseScene):
     max: float = Field(allow_inf_nan=False)
     step: float = Field(gt=0, allow_inf_nan=False)
     points: list[Point] = Field(min_length=2, max_length=30)
-    target_min: float = Field(allow_inf_nan=False)
-    target_max: float = Field(allow_inf_nan=False)
 
     @model_validator(mode='after')
     def valid_range(self):
         xs = [p.x for p in self.points]
-        if not self.min < self.max or not self.min <= self.target_min <= self.target_max <= self.max:
+        if not self.min < self.max:
             raise ValueError('Invalid experiment range')
         if xs != sorted(set(xs)) or xs[0] != self.min or xs[-1] != self.max:
             raise ValueError('Points must cover the range and have strictly increasing x')
         if self.step > self.max - self.min:
             raise ValueError('Step exceeds range')
+        return self
+
+
+class Experiment(ExperimentData):
+    target_min: float = Field(allow_inf_nan=False)
+    target_max: float = Field(allow_inf_nan=False)
+
+    @model_validator(mode='after')
+    def valid_target(self):
+        if not self.min <= self.target_min <= self.target_max <= self.max:
+            raise ValueError('Invalid experiment range')
         from math import ceil
         reachable = self.min + ceil((self.target_min - self.min) / self.step - 1e-8) * self.step
         if reachable > self.target_max + 1e-8:
@@ -160,7 +169,66 @@ class GeneratedCourse(Course):
         return self
 
 
+class Inquiry(ExperimentData):
+    inquiry: tuple[float, float, float]
+
+    @model_validator(mode='after')
+    def valid_observations(self):
+        from math import isclose
+        a, b, c = self.inquiry
+        if not self.min <= a < b < c <= self.max or not isclose(b - a, c - b):
+            raise ValueError('Expected three evenly spaced observations')
+        for x in self.inquiry:
+            steps = (x - self.min) / self.step
+            if not isclose(steps, round(steps), abs_tol=1e-8):
+                raise ValueError('Unreachable observation')
+        return self
+
+
+class TeachBack(RecallScene):
+    teach_back_question: str = Field(min_length=1, max_length=1000)
+
+
+class ReviewItem(Decision):
+    checkpoints: list[str] = Field(min_length=1, max_length=5)
+
+    @model_validator(mode='after')
+    def single_answer(self):
+        if sum(o.correct for o in self.options) != 1:
+            raise ValueError('Review needs a single correct answer')
+        return self
+
+
+class StoredCourse(Course):
+    # Only curated lessons use the pilot fields. Keep the generation contract separate.
+    scenes: list[Scene | Inquiry | TeachBack] = Field(min_length=2, max_length=6)
+    review_items: list[ReviewItem] = Field(default_factory=list, max_length=1)
+
+    @model_validator(mode='after')
+    def review_target(self):
+        if self.review_items:
+            if self.review_items[0].id in {s.id for s in self.scenes}:
+                raise ValueError('Review must have a separate ID')
+            if sum(s.phase == 'transfer' for s in self.scenes) != 1:
+                raise ValueError('Review needs one transfer activity')
+        return self
+
+
+class LearningRound(BaseModel):
+    first: str = ''
+    submitted_at: str = ''
+    completed_at: str = ''
+    assisted: bool = False
+    confidence: Literal['sure', 'unsure', 'guess'] | None = None
+    correct: bool | None = None
+    reason: str = ''
+    revision: str = ''
+    checkpoints: list[str] = []
+    reference_seen: bool = False
+
+
 class Progress(BaseModel):
+    rounds: dict[str, LearningRound] = {}
     completed: list[str] = []
     active: str = ''
     attempts: dict[str, int] = {}
@@ -172,7 +240,7 @@ class Project(BaseModel):
     source: str = Field(max_length=60000)
     source_name: str = Field(max_length=200)
     source_kind: Literal['text', 'pdf', 'topic', 'example']
-    course: Course
+    course: StoredCourse
     progress: Progress
     updated_at: str
 

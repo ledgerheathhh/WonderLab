@@ -25,8 +25,9 @@ export interface Experiment extends BaseScene {
   max: number;
   step: number;
   points: { x: number; y: number }[];
-  target_min: number;
-  target_max: number;
+  inquiry?: [number, number, number];
+  target_min?: number;
+  target_max?: number;
 }
 export interface Decision extends BaseScene {
   type: "decision";
@@ -40,6 +41,7 @@ export interface SortScene extends BaseScene {
 }
 export interface Recall extends BaseScene {
   type: "recall";
+  teach_back_question?: string;
   question: string;
   reference_answer: string;
   checkpoints: string[];
@@ -51,8 +53,25 @@ export interface Course {
   subject: string;
   learning_goals?: string[];
   scenes: Scene[];
+  review_items?: ReviewItem[];
+}
+export interface ReviewItem extends Decision {
+  checkpoints: string[];
+}
+export interface LearningRound {
+  first?: string;
+  submitted_at?: string;
+  completed_at?: string;
+  assisted?: boolean;
+  confidence?: "sure" | "unsure" | "guess" | null;
+  correct?: boolean | null;
+  reason?: string;
+  revision?: string;
+  checkpoints?: string[];
+  reference_seen?: boolean;
 }
 export interface Progress {
+  rounds?: Record<string, LearningRound>;
   completed: string[];
   active: string;
   attempts: Record<string, number>;

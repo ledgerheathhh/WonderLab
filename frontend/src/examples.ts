@@ -1,43 +1,8 @@
+import { compoundExample } from "./compound";
 import type { Course, Project, Scene } from "./types";
 import type { Language } from "./i18n";
 const copy = {
   zh: [
-    {
-      title: "看见复利的力量",
-      subject: "经济学",
-      summary:
-        "把时间变成你的合伙人。从一个小实验开始，理解复利、风险与长期决策。",
-      source:
-        "复利是指每一期的收益加入本金，并在下一期继续产生收益。在本金和收益率不变的情况下，投资时间越长，复利的累积效应越明显。投资收益并不保证，潜在收益通常伴随风险。合理的投资流程是先明确目标，再评估风险承受能力，然后制定分散配置方案，最后定期复盘。",
-      variable: "持有年数",
-      unit: "年",
-      result: "账户价值",
-      resultUnit: "元",
-      goal: "把持有时间调整到 15–20 年，观察 10,000 元以年收益率 5% 累积的变化。",
-      explanation:
-        "复利让收益继续产生收益。这里假设每年收益率固定为 5%，不计费用、税费和通胀；真实投资回报会波动。图表以各年数据进行线性插值。",
-      hint: "把滑块向右移动，比较前五年和后五年的增加幅度。",
-      context:
-        "你准备为十年后的学习计划存一笔钱。面对“高收益、零风险”的承诺，你会怎么做？",
-      options: [
-        "立即投入全部储蓄",
-        "先核实风险，再考虑分散配置",
-        "只根据过去一年的收益做决定",
-      ],
-      feedback: [
-        "收益并不保证，集中投入还会放大风险。",
-        "合理。先认识风险，再做匹配目标的配置。",
-        "过去的收益不能保证未来结果。",
-      ],
-      sortTitle: "搭建你的决策流程",
-      sortGoal: "把理性投资的四个步骤按先后顺序排列。",
-      steps: [
-        "明确学习资金目标",
-        "评估风险承受能力",
-        "制定分散配置方案",
-        "定期复盘与调整",
-      ],
-    },
     {
       title: "弹簧里的物理规律",
       subject: "自然科学",
@@ -109,42 +74,6 @@ const copy = {
     },
   ],
   en: [
-    {
-      title: "The quiet power of compounding",
-      subject: "Economics",
-      summary:
-        "Make time your learning partner. Explore compounding, risk, and long-term decisions.",
-      source:
-        "Compounding adds each period’s returns to the principal so they can earn returns in the next period. With a fixed principal and return rate, more time increases the cumulative effect. Investment returns are not guaranteed, and potential returns involve risk. A sound process starts with goals, evaluates risk tolerance, creates a diversified allocation, and reviews regularly.",
-      variable: "Years invested",
-      unit: "years",
-      result: "Account value",
-      resultUnit: "USD",
-      goal: "Set the holding period to 15–20 years and observe 10,000 growing at a fixed 5% annual return.",
-      explanation:
-        "Compounding lets returns earn returns. This model assumes a fixed 5% annual rate and excludes fees, taxes, and inflation. Real returns fluctuate. The chart linearly interpolates annual data.",
-      hint: "Move the slider right. Compare the increase in the first five years with the last five.",
-      context:
-        "You are saving for a study program ten years from now. Someone promises high returns with zero risk. What do you do?",
-      options: [
-        "Invest all savings immediately",
-        "Verify risks and consider diversification",
-        "Decide only on last year’s returns",
-      ],
-      feedback: [
-        "Returns are not guaranteed; concentration adds risk.",
-        "Good. Understand risk and match the allocation to your goals.",
-        "Past returns do not guarantee future results.",
-      ],
-      sortTitle: "Build a decision process",
-      sortGoal: "Put the four investing steps in their logical order.",
-      steps: [
-        "Define the funding goal",
-        "Assess risk tolerance",
-        "Create a diversified allocation",
-        "Review and adjust regularly",
-      ],
-    },
     {
       title: "The physics inside a spring",
       subject: "Natural science",
@@ -219,9 +148,10 @@ const copy = {
   ],
 };
 export function example(index: number, lang: Language): Project {
-  const c = copy[lang][index]!;
+  if (index === 0) return compoundExample(lang);
+  const c = copy[lang][index - 1]!;
   const scenes: Scene[] = [];
-  if (index < 2)
+  if (index === 1)
     scenes.push({
       id: "experiment",
       type: "experiment",
@@ -230,26 +160,22 @@ export function example(index: number, lang: Language): Project {
       explanation: c.explanation,
       hint: c.hint,
       quote:
-        index === 0
-          ? lang === "zh"
-            ? "复利是指每一期的收益加入本金，并在下一期继续产生收益。"
-            : "Compounding adds each period’s returns to the principal so they can earn returns in the next period."
-          : lang === "zh"
-            ? "胡克定律指出，在弹性限度内，弹簧弹力的大小与伸长量成正比，即 F = kx。"
-            : "Hooke’s law states that within the elastic limit, spring force is proportional to extension: F = kx.",
+        lang === "zh"
+          ? "胡克定律指出，在弹性限度内，弹簧弹力的大小与伸长量成正比，即 F = kx。"
+          : "Hooke’s law states that within the elastic limit, spring force is proportional to extension: F = kx.",
       variable: c.variable,
       unit: c.unit,
       result_label: c.result,
       result_unit: c.resultUnit,
       min: 0,
-      max: index === 0 ? 20 : 0.5,
-      step: index === 0 ? 1 : 0.01,
-      points: Array.from({ length: index === 0 ? 21 : 6 }, (_, i) => ({
-        x: index === 0 ? i : i / 10,
-        y: index === 0 ? 10000 * 1.05 ** i : i * 10,
+      max: 0.5,
+      step: 0.01,
+      points: Array.from({ length: 6 }, (_, i) => ({
+        x: i / 10,
+        y: i * 10,
       })),
-      target_min: index === 0 ? 15 : 0.3,
-      target_max: index === 0 ? 20 : 0.4,
+      target_min: 0.3,
+      target_max: 0.4,
     });
   scenes.push({
     id: "decision",

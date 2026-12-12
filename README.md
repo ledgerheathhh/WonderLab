@@ -8,6 +8,7 @@ Courses move from concepts and worked examples to practice and independent appli
 
 ## Features
 
+- **Compounding lesson:** predict growth, compare balances, teach Wonder and apply the rule. One offline review appears on the second local calendar day after completing the transfer task.
 - **A coherent learning path:** 2–4 learning goals and 3–6 activities, with explanations, examples, practice, and a final transfer task.
 - **Activities that fit the subject:** numeric experiments, scenario decisions, ordering challenges, and recall exercises. Courses do not need to include every activity type.
 - **Recall before review:** write an answer, compare it with reference reasoning, then check your own explanation. Self-assessment records progress; it is not automatic AI grading or proof of mastery.
@@ -90,7 +91,7 @@ Experiments use piecewise-linear interpolation between numeric data points and d
 
 Validation rejects some invalid activities, including experiments where every reachable input is correct or the result never changes. It does not verify all facts, semantic consistency, or teaching effectiveness. Older courses remain usable and are not automatically rewritten.
 
-The MVP does not include OCR, web scraping, accounts, multiple users, adaptive difficulty, spaced-review scheduling, sharing, generated HTML, or native Anthropic/Gemini API protocols.
+The MVP does not include OCR, web scraping, accounts, multiple users, adaptive difficulty, adaptive spaced-review scheduling, sharing, generated HTML, or native Anthropic/Gemini API protocols.
 
 ## Development
 

@@ -2780,3 +2780,28 @@ p {
     overflow: clip;
   }
 }
+
+.confidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 18px;
+  color: #536b43;
+  font-size: 13px;
+  border: 0;
+}
+.confidence legend { margin-bottom: 10px; }
+.scene-actions { flex-wrap: wrap; gap: 10px; }
+.reference-answer p { overflow-wrap: anywhere; }
+.review-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 5%;
+  padding: 16px;
+  background: #edf5e6;
+  border-radius: 10px;
+  color: #456237;
+}
+.review-banner .button { margin-left: auto; }

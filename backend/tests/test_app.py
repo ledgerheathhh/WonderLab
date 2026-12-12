@@ -332,3 +332,33 @@ def test_provider_request_and_error_redaction(monkeypatch):
     with pytest.raises(HTTPException) as caught:
         asyncio.run(ai.complete(Settings(**SETTINGS), []))
     assert 'secret-test-key' not in caught.value.detail
+
+
+def test_pilot_roundtrip_and_invalid_observations(client):
+    course = json.loads(json.dumps(COURSE))
+    decision, _, recall = course['scenes']
+    experiment = dict(decision, id='growth', type='experiment', variable='Time', unit='yr',
+                      result_label='Balance', result_unit='CNY', min=0, max=10, step=1,
+                      points=[{'x': 0, 'y': 100}, {'x': 10, 'y': 160}], inquiry=[0, 5, 10])
+    del experiment['options'], experiment['context']
+    course['scenes'].insert(0, experiment)
+    recall['teach_back_question'] = 'What would change?'
+    review = dict(decision, id='review', checkpoints=['Explain the base'])
+    course['review_items'] = [review]
+    project = dict(id='pilot', source=SOURCE, source_name='Example', source_kind='example',
+                   course=course, progress={'rounds': {'review': {'first': 'yes', 'reason': 'test'}}},
+                   updated_at='')
+    assert client.put('/api/projects/pilot', json=project).status_code == 200
+    saved = client.get('/api/projects').json()[0]
+    assert saved['course']['scenes'][0]['inquiry'] == [0, 5, 10]
+    assert saved['course']['scenes'][-1]['teach_back_question'] == 'What would change?'
+    assert saved['progress']['rounds']['review']['first'] == 'yes'
+    assert client.put('/api/projects/pilot', json=saved).status_code == 200
+    for invalid in ([0, 4, 10], [0, 1.5, 3], [-1, 0, 1]):
+        experiment['inquiry'] = invalid
+        assert client.put('/api/projects/pilot', json=project).status_code == 422
+    experiment['inquiry'] = [0, 5, 10]
+    review['options'][1]['correct'] = True
+    assert client.put('/api/projects/pilot', json=project).status_code == 422
+    assert client.delete('/api/projects/pilot').status_code == 200
+    assert client.get('/api/projects').json() == []

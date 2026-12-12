@@ -9,15 +9,26 @@ import {
   Sparkles,
   ArrowRight,
 } from "lucide-vue-next";
-import type { Scene, Progress } from "../types";
-import { interpolate } from "../types";
+import type { Scene, Progress, LearningRound } from "../types";
+import { firstAttempt } from "../learning";
+import ExperimentBoard from "./ExperimentBoard.vue";
+import Observation from "./Observation.vue";
 import { t } from "../i18n";
-const props = defineProps<{ scene: Scene; progress: Progress }>();
+const props = defineProps<{
+  scene: Scene;
+  progress: Progress;
+  round?: LearningRound;
+}>();
 const emit = defineEmits<{
   answer: [value: string | number | string[], correct: boolean];
   draft: [value: string];
+  record: [patch: LearningRound];
   next: [];
 }>();
+const confidence = ref(props.round?.confidence);
+const inquiry = computed(
+  () => props.scene.type === "experiment" && props.scene.inquiry,
+);
 const previous = props.progress.answers[props.scene.id];
 const value = ref(
   props.scene.type === "experiment"
@@ -28,8 +39,14 @@ const value = ref(
 );
 const selected = ref(typeof previous === "string" ? previous : "");
 const response = ref(typeof previous === "string" ? previous : ""),
-  reviewed = ref(false),
-  checkpoints = ref<string[]>([]);
+  reviewed = ref(
+    !!props.round?.reference_seen &&
+      previous === props.round.revision &&
+      !!response.value.trim(),
+  ),
+  checkpoints = ref<string[]>(
+    reviewed.value ? [...(props.round?.checkpoints ?? [])] : [],
+  );
 const order = ref(
   props.scene.type === "sort"
     ? Array.isArray(previous)
@@ -51,27 +68,6 @@ function shuffled(ids: string[]) {
   if (result.join() === ids.join()) result.reverse();
   return result;
 }
-const result = computed(() =>
-  props.scene.type === "experiment"
-    ? interpolate(props.scene.points, value.value)
-    : 0,
-);
-const geometry = computed(() => {
-  if (props.scene.type !== "experiment") return { line: "", x: 0, y: 0 };
-  const scene = props.scene,
-    ys = scene.points.map((p) => p.y),
-    low = Math.min(0, ...ys),
-    high = Math.max(...ys),
-    span = high - low || 1;
-  const x = (n: number) =>
-    38 + ((n - scene.min) / (scene.max - scene.min)) * 504;
-  const y = (n: number) => 212 - ((n - low) / span) * 172;
-  return {
-    line: scene.points.map((p) => `${x(p.x)},${y(p.y)}`).join(" "),
-    x: x(value.value),
-    y: y(result.value),
-  };
-});
 function move(index: number, target: number) {
   if (target < 0 || target >= order.value.length) return;
   const next = [...order.value];
@@ -88,7 +84,8 @@ function submit() {
   let answer: string | number | string[];
   if (s.type === "experiment") {
     correct.value =
-      value.value >= s.target_min - 1e-8 && value.value <= s.target_max + 1e-8;
+      value.value >= s.target_min! - 1e-8 &&
+      value.value <= s.target_max! + 1e-8;
     answer = value.value;
     feedback.value = correct.value
       ? s.explanation
@@ -102,12 +99,20 @@ function submit() {
     correct.value = option.correct;
     answer = selected.value;
     feedback.value = option.feedback;
+    if (props.round && !props.round.submitted_at) {
+      emit("record", {
+        ...firstAttempt(props.round, selected.value, option.correct),
+        confidence: confidence.value,
+      });
+    }
   } else if (s.type === "recall") {
     if (!reviewed.value || !response.value.trim()) return;
     correct.value = s.checkpoints.every((point) =>
       checkpoints.value.includes(point),
     );
     answer = response.value.trim();
+    if (props.round)
+      emit("record", { checkpoints: [...checkpoints.value], revision: answer });
     feedback.value = correct.value
       ? s.explanation
       : t(
@@ -131,15 +136,31 @@ function reset() {
   checked.value = false;
   feedback.value = "";
   selected.value = "";
+  confidence.value = null;
   response.value = "";
   reviewed.value = false;
   checkpoints.value = [];
+  if (props.round && props.scene.type === "recall") emit("draft", "");
   if (props.scene.type === "experiment") value.value = props.scene.min;
   if (props.scene.type === "sort")
     order.value = shuffled(props.scene.items.map((x) => x.id));
 }
-const fmt = (n: number) =>
-  new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n);
+function finishObservation(answer: string) {
+  emit("answer", answer, true);
+  emit("next");
+}
+function submitExplanation(compare: boolean) {
+  if (props.round) {
+    emit("record", {
+      ...firstAttempt(props.round, response.value.trim()),
+      revision: response.value,
+      checkpoints: [...checkpoints.value],
+      reference_seen: compare || props.round.reference_seen,
+    });
+  }
+  emit("draft", response.value);
+  reviewed.value = compare;
+}
 </script>
 <template>
   <div class="scene-body">
@@ -148,11 +169,13 @@ const fmt = (n: number) =>
       <p>{{ scene.objective }}</p>
     </div>
     <details
-      v-if="scene.introduction || scene.worked_example"
+      v-if="!inquiry && (scene.introduction || scene.worked_example)"
       class="teaching-card"
       :open="scene.phase === 'guided'"
     >
-      <summary>{{ t("理解概念与推理示例", "Concept & worked example") }}</summary>
+      <summary>
+        {{ t("理解概念与推理示例", "Concept & worked example") }}
+      </summary>
       <p v-if="scene.introduction">{{ scene.introduction }}</p>
       <template v-if="scene.worked_example">
         <strong>{{ t("跟着推理一次", "Follow the reasoning") }}</strong>
@@ -160,90 +183,21 @@ const fmt = (n: number) =>
       </template>
     </details>
     <template v-if="scene.type === 'experiment'">
-      <div class="experiment-board">
-        <div class="result-row">
-          <span>{{ scene.result_label }}</span
-          ><strong
-            >{{ fmt(result) }} <small>{{ scene.result_unit }}</small></strong
-          ><span class="live-pill"><span />{{ t("实时变化", "LIVE") }}</span>
-        </div>
-        <svg
-          class="chart"
-          viewBox="0 0 580 250"
-          role="img"
-          :aria-label="`${scene.variable} / ${scene.result_label}`"
-        >
-          <defs>
-            <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#258966" stop-opacity=".17" />
-              <stop offset="100%" stop-color="#258966" stop-opacity="0" />
-            </linearGradient>
-          </defs>
-          <line
-            v-for="y in [40, 83, 126, 169, 212]"
-            :key="y"
-            x1="38"
-            :y1="y"
-            x2="542"
-            :y2="y"
-            stroke="#dce7df"
-            stroke-dasharray="4 5"
-          />
-          <polygon
-            :points="`38,212 ${geometry.line} 542,212`"
-            fill="url(#area)"
-          />
-          <polyline
-            :points="geometry.line"
-            fill="none"
-            stroke="#258966"
-            stroke-width="3"
-            stroke-linejoin="round"
-          />
-          <line
-            :x1="geometry.x"
-            y1="30"
-            :x2="geometry.x"
-            y2="212"
-            stroke="#258966"
-            stroke-dasharray="4 4"
-            opacity=".5"
-          />
-          <circle
-            :cx="geometry.x"
-            :cy="geometry.y"
-            r="7"
-            fill="#258966"
-            stroke="white"
-            stroke-width="3"
-          />
-          <text x="38" y="239">{{ scene.min }} {{ scene.unit }}</text>
-          <text x="542" y="239" text-anchor="end">
-            {{ scene.max }} {{ scene.unit }}
-          </text>
-        </svg>
-        <div class="slider-label">
-          <label for="parameter">{{ scene.variable }}</label
-          ><strong>{{ fmt(value) }} {{ scene.unit }}</strong>
-        </div>
-        <input
-          id="parameter"
-          v-model.number="value"
-          type="range"
-          :min="scene.min"
-          :max="scene.max"
-          :step="scene.step"
-          @input="checked = false"
-        />
-        <p class="small muted">
-          {{
-            t(
-              "基于预设数据点进行线性插值，适用范围见知识解释。",
-              "Linear interpolation between preset data points. See the explanation for model limits.",
-            )
-          }}
-        </p>
-      </div>
+      <Observation
+        v-if="scene.inquiry && round"
+        :round="round"
+        :scene="scene"
+        @record="emit('record', $event)"
+        @answer="finishObservation"
+      >
+        <ExperimentBoard v-model="value" :scene="scene" />
+      </Observation>
+      <ExperimentBoard
+        v-else
+        v-model="value"
+        :scene="scene"
+        @update:model-value="checked = false"
+      />
     </template>
     <template v-else-if="scene.type === 'decision'">
       <div class="context-card">
@@ -265,6 +219,21 @@ const fmt = (n: number) =>
           ><Check v-if="selected === option.id" :size="18" />
         </button>
       </div>
+      <fieldset v-if="round && !round.submitted_at" class="confidence">
+        <legend>
+          {{ t("有多少把握？（可选）", "How confident are you? (optional)") }}
+        </legend>
+        <label v-for="key in ['sure', 'unsure', 'guess'] as const" :key="key">
+          <input type="radio" v-model="confidence" :value="key" />
+          {{
+            key === "sure"
+              ? t("确定", "Sure")
+              : key === "guess"
+                ? t("靠猜", "Guessing")
+                : t("有点把握", "Somewhat sure")
+          }}
+        </label>
+      </fieldset>
     </template>
     <template v-else-if="scene.type === 'recall'">
       <div class="recall-board">
@@ -277,6 +246,21 @@ const fmt = (n: number) =>
             )
           }}
         </p>
+        <div v-if="round?.first" class="reference-answer">
+          <strong>{{ t("我的初答", "My first answer") }}</strong>
+          <p>{{ round.first }}</p>
+          <strong v-if="scene.teach_back_question"
+            >Wonder · {{ scene.teach_back_question }}</strong
+          >
+          <p>
+            {{
+              t(
+                "可以修改下方解释，再对照参考思路。",
+                "Revise your explanation below or compare it with the reference.",
+              )
+            }}
+          </p>
+        </div>
         <textarea
           id="recall-response"
           v-model="response"
@@ -302,7 +286,10 @@ const fmt = (n: number) =>
               v-model="checkpoints"
               type="checkbox"
               :value="point"
-              @change="checked = false"
+              @change="
+                checked = false;
+                if (round) emit('record', { checkpoints: [...checkpoints] });
+              "
             />
             <span>{{ point }}</span>
           </label>
@@ -358,11 +345,11 @@ const fmt = (n: number) =>
     <div v-if="checked" class="feedback" :class="{ correct }" role="status">
       <span class="feedback-title"
         ><Sparkles :size="18" />{{
-          scene.type === 'recall' && correct
+          scene.type === "recall" && correct
             ? t("自查完成", "Self-check complete")
             : correct
-            ? t("你发现了！", "You got it!")
-            : t("再探索一下", "Keep exploring")
+              ? t("你发现了！", "You got it!")
+              : t("再探索一下", "Keep exploring")
         }}</span
       >
       <p>{{ feedback }}</p>
@@ -375,20 +362,31 @@ const fmt = (n: number) =>
         )
       }}
     </div>
-    <div class="scene-actions">
-      <button class="button secondary" @click="reset">
+    <div v-if="!inquiry" class="scene-actions">
+      <button
+        v-if="
+          scene.type === 'recall' &&
+          scene.teach_back_question &&
+          round &&
+          !round.first
+        "
+        class="button secondary"
+        :disabled="!response.trim()"
+        @click="submitExplanation(false)"
+      >
+        {{ t("听听 Wonder 的追问", "Ask Wonder") }}
+      </button>
+      <button v-else class="button secondary" @click="reset">
         <RotateCcw :size="16" />{{ t("重置", "Reset") }}</button
       ><button
         v-if="scene.type === 'recall' && !reviewed"
         class="button primary"
         :disabled="!response.trim()"
-        @click="
-          reviewed = true;
-          emit('draft', response);
-        "
+        @click="submitExplanation(true)"
       >
-        {{ t("对照参考思路", "Compare with reference") }}<ArrowRight :size="16" />
-      </button><button
+        {{ t("对照参考思路", "Compare with reference")
+        }}<ArrowRight :size="16" /></button
+      ><button
         v-else-if="checked && correct"
         class="button primary"
         @click="emit('next')"
@@ -401,7 +399,7 @@ const fmt = (n: number) =>
         @click="submit"
       >
         {{
-          scene.type === 'recall'
+          scene.type === "recall"
             ? t("提交自查", "Submit self-check")
             : t("验证我的发现", "Check my discovery")
         }}<ArrowRight :size="16" />

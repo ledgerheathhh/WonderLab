@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, nextTick } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
 import {
   FlaskConical,
   Home,
@@ -36,8 +36,10 @@ import { language, t, switchLanguage } from "./i18n";
 import { example, exampleCards } from "./examples";
 import { request, saveProject } from "./api";
 import { loadSettings, storeSettings } from "./settings";
-import type { Project, Scene, Settings } from "./types";
-const view = ref<"home" | "library" | "path" | "workspace">("home"),
+import ReviewCard from "./components/ReviewCard.vue";
+import { reviewDate } from "./learning";
+import type { LearningRound, Project, Scene, Settings } from "./types";
+const view = ref<"home" | "library" | "path" | "workspace" | "review">("home"),
   projects = ref<Project[]>([]),
   project = ref<Project | null>(null);
 const initialSettings = loadSettings(localStorage);
@@ -67,6 +69,82 @@ const scene = computed(
       (s) => s.id === project.value?.progress.active,
     ) || project.value?.course.scenes[0],
 );
+const now = ref(Date.now());
+function updateClock() {
+  now.value = Date.now();
+}
+let midnight: number;
+function scheduleMidnight() {
+  updateClock();
+  const tomorrow = new Date();
+  tomorrow.setHours(24, 0, 0, 0);
+  midnight = window.setTimeout(
+    scheduleMidnight,
+    tomorrow.getTime() - now.value,
+  );
+}
+onMounted(() => {
+  scheduleMidnight();
+  document.addEventListener("visibilitychange", updateClock);
+});
+onUnmounted(() => {
+  clearTimeout(midnight);
+  document.removeEventListener("visibilitychange", updateClock);
+});
+const due = computed(() =>
+  projects.value
+    .flatMap((p) => {
+      const date = reviewDate(p);
+      return date && date.getTime() <= now.value
+        ? [{ project: p, date: date.getTime() }]
+        : [];
+    })
+    .sort((a, b) => a.date - b.date),
+);
+const nextReview = computed(() => project.value && reviewDate(project.value));
+const review = computed(() => project.value?.course.review_items?.[0]);
+const roundId = computed(() =>
+  view.value === "review" ? review.value?.id : scene.value?.id,
+);
+const round = computed(() => {
+  if (!review.value || !roundId.value) return;
+  return project.value?.progress.rounds?.[roundId.value] ?? {};
+});
+function record(patch: LearningRound) {
+  if (!project.value || !roundId.value || !round.value) return;
+  const rounds = (project.value.progress.rounds ??= {});
+  rounds[roundId.value] = { ...round.value, ...patch };
+  persist();
+}
+function markHelp() {
+  if (round.value && !round.value.submitted_at && !round.value.assisted)
+    record({ assisted: true });
+}
+function showSource() {
+  if (project.value && review.value) {
+    const rounds = (project.value.progress.rounds ??= {});
+    for (const activity of project.value.course.scenes) {
+      const entry = (rounds[activity.id] ??= {});
+      if (!entry.submitted_at) entry.assisted = true;
+    }
+    persist();
+  }
+  sourceOpen.value = true;
+}
+function startReview(p: Project) {
+  openProject(p);
+  view.value = "review";
+}
+async function finishReview() {
+  if (!round.value?.submitted_at || !project.value) return;
+  const current = project.value;
+  record({
+    completed_at: round.value.completed_at || new Date().toISOString(),
+  });
+  const saved = await saves;
+  if (project.value === current && view.value === "review" && saved)
+    navigate("library");
+}
 const finished = computed(
   () =>
     !!project.value &&
@@ -84,14 +162,19 @@ const nameOf = (type: Scene["type"]) =>
     recall: t("回忆与迁移", "Recall & transfer"),
   })[type];
 const iconOf = (type: Scene["type"]) =>
-  ({ experiment: FlaskConical, decision: Route, sort: Code2, recall: BookOpen })[type];
+  ({
+    experiment: FlaskConical,
+    decision: Route,
+    sort: Code2,
+    recall: BookOpen,
+  })[type];
 const phaseName = (phase: Scene["phase"]) =>
   phase
-    ? ({
+    ? {
         guided: t("理解与示例", "Guided learning"),
         practice: t("应用练习", "Practice"),
         transfer: t("独立迁移", "Transfer"),
-      })[phase]
+      }[phase]
     : "";
 const label = (pair: string[]) => pair[language.value === "zh" ? 0 : 1];
 watch(
@@ -129,23 +212,31 @@ async function load() {
   }
 }
 onMounted(load);
-let saves = Promise.resolve();
+let lastSave = 0;
+let saves = Promise.resolve(true);
 function persist() {
   if (!project.value) return;
   const snapshot = JSON.parse(JSON.stringify(project.value)) as Project;
+  const currentSave = ++lastSave;
+  const index = projects.value.findIndex((p) => p.id === snapshot.id);
+  if (index >= 0) projects.value[index] = snapshot;
   savedStatus.value = t("正在保存…", "Saving…");
   saves = saves.then(async () => {
     try {
       const result = await saveProject(snapshot);
+      if (currentSave !== lastSave) return true;
       const i = projects.value.findIndex((p) => p.id === result.id);
       if (i >= 0) projects.value[i] = result;
       else projects.value.unshift(result);
       savedStatus.value = t("已保存在本机", "Saved on this device");
+      return true;
     } catch {
+      if (currentSave !== lastSave) return false;
       savedStatus.value = t(
         "保存失败，请点击重试",
         "Save failed. Click to retry",
       );
+      return false;
     }
   });
 }
@@ -256,7 +347,13 @@ function answer(value: string | number | string[], correct: boolean) {
     id = scene.value.id;
   progress.answers[id] = value;
   progress.attempts[id] = (progress.attempts[id] || 0) + 1;
-  if (correct && !progress.completed.includes(id)) progress.completed.push(id);
+  if (correct && !progress.completed.includes(id)) {
+    progress.completed.push(id);
+    if (round.value) {
+      const rounds = (progress.rounds ??= {});
+      rounds[id] = { ...round.value, completed_at: new Date().toISOString() };
+    }
+  }
   persist();
 }
 function saveDraft(value: string) {
@@ -442,6 +539,19 @@ async function remove() {
           <X :size="17" />
         </button>
       </div>
+      <div
+        v-if="(view === 'home' || view === 'library') && due[0]"
+        class="review-banner"
+      >
+        <Clock3 :size="19" />
+        <span
+          >{{ due[0].project.course.title }} · {{ due.length }}
+          {{ t("题待复习", "due for review") }}</span
+        >
+        <button class="button primary" @click="startReview(due[0].project)">
+          {{ t("开始复习", "Start review") }}
+        </button>
+      </div>
       <div v-if="view === 'home'" class="page home-page">
         <section class="hero">
           <div class="hero-copy">
@@ -582,8 +692,8 @@ async function remove() {
             {{
               inputMode === "topic"
                 ? t(
-                    '请输入想学习的主题，例如“复利”或“熵”。',
-                    'Enter a topic to learn, such as “interest” or “entropy”.',
+                    "请输入想学习的主题，例如“复利”或“熵”。",
+                    "Enter a topic to learn, such as “interest” or “entropy”.",
                   )
                 : t(
                     `资料至少需要 ${sourceMinimum} 个字符，当前 ${sourceLength} 个（不计首尾空白）。简短主题请使用“输入主题”。`,
@@ -716,12 +826,14 @@ async function remove() {
                       :is="i === 0 ? FlaskConical : i === 1 ? Atom : Code2"
                       :size="14"
                     />{{
-                      i === 2
-                        ? t("决策 + 排序", "Decision + ordering")
-                        : t(
-                            "实验 + 决策 + 排序",
-                            "Experiment + decision + ordering",
-                          )
+                      i === 0
+                        ? t("实验 + 讲解 + 迁移", "Experiment + teach + apply")
+                        : i === 2
+                          ? t("决策 + 排序", "Decision + ordering")
+                          : t(
+                              "实验 + 决策 + 排序",
+                              "Experiment + decision + ordering",
+                            )
                     }}</span
                   ><span
                     ><Clock3 :size="13" />{{ card.duration }}
@@ -843,6 +955,13 @@ async function remove() {
                 {{ t("继续探索", "Continue") }}<ArrowRight :size="16" />
               </button>
             </div>
+            <button
+              v-if="due.some((entry) => entry.project.id === p.id)"
+              class="text-button"
+              @click="startReview(p)"
+            >
+              {{ t("复习这门课", "Review this lesson") }}
+            </button>
           </article>
         </div>
       </div>
@@ -876,7 +995,7 @@ async function remove() {
                 project.progress.completed.length
               }}
               {{ t("个已完成", "completed") }}</span
-            ><button class="text-button" @click="sourceOpen = true">
+            ><button class="text-button" @click="showSource">
               <BookOpen :size="16" />{{
                 t("查看原始资料", "View original material")
               }}
@@ -891,7 +1010,36 @@ async function remove() {
                 t("这一段探索，你已经走过。", "You made this discovery yours.")
               }}
             </h2>
-            <p>
+            <template v-if="review">
+              <p v-for="activity in project.course.scenes" :key="activity.id">
+                {{ activity.title }} ·
+                {{
+                  project.progress.rounds?.[activity.id]?.assisted
+                    ? t("初答前查看了帮助", "Used help before answering")
+                    : t("初答前未查看帮助", "No help before answering")
+                }}
+              </p>
+              <p v-if="project.progress.rounds?.[review.id]?.completed_at">
+                {{ review.title }} ·
+                {{
+                  project.progress.rounds[review.id]?.correct
+                    ? t("首答选对", "Correct first choice")
+                    : t("首答选错", "Incorrect first choice")
+                }}
+              </p>
+              <p>
+                {{
+                  nextReview
+                    ? t("复习日期", "Review date") +
+                      " · " +
+                      nextReview.toLocaleDateString(
+                        language === "zh" ? "zh-CN" : "en",
+                      )
+                    : t("复习已完成", "Review complete")
+                }}
+              </p>
+            </template>
+            <p v-else>
               {{
                 t(
                   "所有任务已完成。回顾知识解释，或带着新的问题再试一次。",
@@ -972,6 +1120,26 @@ async function remove() {
         </button>
       </div>
       <div
+        v-else-if="view === 'review' && project && review && round"
+        class="page path-page"
+      >
+        <div class="workspace-top">
+          <button class="back-link" @click="navigate('library')">
+            <ArrowLeft :size="16" />{{ t("返回学习库", "Back to library") }}
+          </button>
+          <button class="saved-status" @click="persist">
+            {{ savedStatus || t("保存在本机", "Saved locally") }}
+          </button>
+        </div>
+        <ReviewCard
+          :key="project.id"
+          :item="review"
+          :round="round"
+          @record="record"
+          @finish="finishReview"
+        />
+      </div>
+      <div
         v-else-if="view === 'workspace' && project && scene"
         class="workspace"
       >
@@ -1000,7 +1168,7 @@ async function remove() {
                   v-if="project.progress.completed.includes(s.id)"
                   :size="14"
                 /><span v-else>{{ i + 1 }}</span
-                >{{ nameOf(s.type) }}
+                >{{ review ? s.title : nameOf(s.type) }}
               </button>
             </div>
             <div class="activity-heading">
@@ -1019,12 +1187,19 @@ async function remove() {
               :key="project.id + scene.id"
               :scene="scene"
               :progress="project.progress"
+              :round="round"
+              @record="record"
               @answer="answer"
               @draft="saveDraft"
               @next="next"
             />
             <details
-              v-if="scene.type !== 'recall' || project.progress.completed.includes(scene.id)"
+              v-if="
+                review
+                  ? project.progress.completed.includes(scene.id)
+                  : scene.type !== 'recall' ||
+                    project.progress.completed.includes(scene.id)
+              "
               class="explanation-details"
             >
               <summary>
@@ -1042,7 +1217,7 @@ async function remove() {
                   )
                 }}
               </p>
-              <button class="text-button" @click="sourceOpen = true">
+              <button class="text-button" @click="showSource">
                 {{ t("打开完整原文", "Open full source")
                 }}<ArrowUpRight :size="14" />
               </button>
@@ -1053,7 +1228,8 @@ async function remove() {
             :scene="scene"
             :settings="settings"
             @settings="settingsOpen = true"
-            @source="sourceOpen = true"
+            @source="showSource"
+            @help="markHelp"
           />
         </div>
       </div>
