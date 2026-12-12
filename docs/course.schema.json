@@ -38,6 +38,34 @@
           "title": "Quote",
           "type": "string"
         },
+        "goal_indices": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "title": "Goal Indices",
+          "type": "array"
+        },
+        "diagnostic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "support": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Support",
+          "type": "array"
+        },
         "phase": {
           "anyOf": [
             {
@@ -102,6 +130,31 @@
       "title": "Decision",
       "type": "object"
     },
+    "Diagnostic": {
+      "properties": {
+        "question": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Question",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "maxItems": 4,
+          "minItems": 2,
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "question",
+        "options"
+      ],
+      "title": "Diagnostic",
+      "type": "object"
+    },
     "Experiment": {
       "additionalProperties": false,
       "properties": {
@@ -139,6 +192,34 @@
           "maxLength": 2000,
           "title": "Quote",
           "type": "string"
+        },
+        "goal_indices": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "title": "Goal Indices",
+          "type": "array"
+        },
+        "diagnostic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "support": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Support",
+          "type": "array"
         },
         "phase": {
           "anyOf": [
@@ -356,6 +437,34 @@
           "title": "Quote",
           "type": "string"
         },
+        "goal_indices": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "title": "Goal Indices",
+          "type": "array"
+        },
+        "diagnostic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "support": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Support",
+          "type": "array"
+        },
         "phase": {
           "anyOf": [
             {
@@ -389,6 +498,20 @@
           "const": "recall",
           "title": "Type",
           "type": "string"
+        },
+        "teach_back_question": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teach Back Question"
         },
         "question": {
           "maxLength": 2000,
@@ -425,6 +548,146 @@
         "checkpoints"
       ],
       "title": "RecallScene",
+      "type": "object"
+    },
+    "ReviewItem": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "objective": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Objective",
+          "type": "string"
+        },
+        "explanation": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "hint": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Hint",
+          "type": "string"
+        },
+        "quote": {
+          "maxLength": 2000,
+          "title": "Quote",
+          "type": "string"
+        },
+        "goal_indices": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "title": "Goal Indices",
+          "type": "array"
+        },
+        "diagnostic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "support": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Support",
+          "type": "array"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "enum": [
+                "guided",
+                "practice",
+                "transfer"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Phase"
+        },
+        "introduction": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Introduction",
+          "type": "string"
+        },
+        "worked_example": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Worked Example",
+          "type": "string"
+        },
+        "type": {
+          "const": "decision",
+          "title": "Type",
+          "type": "string"
+        },
+        "context": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Context",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "maxItems": 5,
+          "minItems": 2,
+          "title": "Options",
+          "type": "array"
+        },
+        "checkpoints": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Checkpoints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "objective",
+        "explanation",
+        "hint",
+        "quote",
+        "type",
+        "context",
+        "options",
+        "checkpoints"
+      ],
+      "title": "ReviewItem",
       "type": "object"
     },
     "SortScene": {
@@ -464,6 +727,34 @@
           "maxLength": 2000,
           "title": "Quote",
           "type": "string"
+        },
+        "goal_indices": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "title": "Goal Indices",
+          "type": "array"
+        },
+        "diagnostic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "support": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Support",
+          "type": "array"
         },
         "phase": {
           "anyOf": [
@@ -555,7 +846,17 @@
         "type": "string"
       },
       "maxItems": 4,
+      "minItems": 2,
       "title": "Learning Goals",
+      "type": "array"
+    },
+    "review_items": {
+      "items": {
+        "$ref": "#/$defs/ReviewItem"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Review Items",
       "type": "array"
     },
     "scenes": {
@@ -585,7 +886,7 @@
         ]
       },
       "maxItems": 6,
-      "minItems": 2,
+      "minItems": 3,
       "title": "Scenes",
       "type": "array"
     }
@@ -594,8 +895,10 @@
     "title",
     "summary",
     "subject",
+    "learning_goals",
+    "review_items",
     "scenes"
   ],
-  "title": "Course",
+  "title": "GeneratedCourse",
   "type": "object"
 }

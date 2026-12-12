@@ -30,6 +30,7 @@ import {
   CircleHelp,
 } from "lucide-vue-next";
 import SettingsModal from "./components/SettingsModal.vue";
+import TeachBack from "./components/TeachBack.vue";
 import ScenePlayer from "./components/ScenePlayer.vue";
 import TutorPanel from "./components/TutorPanel.vue";
 import { language, t, switchLanguage } from "./i18n";
@@ -49,6 +50,8 @@ const settingsOpen = ref(false),
   sourceOpen = ref(false),
   sidebarOpen = ref(false),
   helpOpen = ref(false);
+const purpose = ref("");
+const depth = ref<"quick" | "deep">("quick");
 const inputMode = ref<"text" | "pdf" | "topic">("text"),
   material = ref(""),
   sourceName = ref(""),
@@ -107,7 +110,14 @@ const roundId = computed(() =>
   view.value === "review" ? review.value?.id : scene.value?.id,
 );
 const round = computed(() => {
-  if (!review.value || !roundId.value) return;
+  if (!roundId.value) return;
+  if (
+    !review.value &&
+    !scene.value?.diagnostic &&
+    !(scene.value?.type === "recall" && scene.value.teach_back_question) &&
+    !(scene.value?.type === "experiment" && scene.value.inquiry)
+  )
+    return;
   return project.value?.progress.rounds?.[roundId.value] ?? {};
 });
 function record(patch: LearningRound) {
@@ -116,16 +126,25 @@ function record(patch: LearningRound) {
   rounds[roundId.value] = { ...round.value, ...patch };
   persist();
 }
-function markHelp() {
-  if (round.value && !round.value.submitted_at && !round.value.assisted)
-    record({ assisted: true });
+const writing = computed(
+  () =>
+    (round.value?.blank_recall && !round.value.first) ||
+    (scene.value?.diagnostic &&
+      round.value &&
+      round.value.diagnostic_choice == null),
+);
+function markHelp(level: number) {
+  const current = round.value;
+  if (current && !current.submitted_at && level > (current.help_level ?? 0))
+    record({ assisted: true, help_level: level });
 }
 function showSource() {
   if (project.value && review.value) {
     const rounds = (project.value.progress.rounds ??= {});
     for (const activity of project.value.course.scenes) {
       const entry = (rounds[activity.id] ??= {});
-      if (!entry.submitted_at) entry.assisted = true;
+      if (!entry.submitted_at)
+        Object.assign(entry, { assisted: true, help_level: 4 });
     }
     persist();
   }
@@ -318,6 +337,8 @@ async function generateCourse() {
             inputMode.value === "topic" ? "Learning topic" : "Pasted material",
           ),
         source_kind: inputMode.value,
+        purpose: purpose.value.trim(),
+        depth: depth.value,
         language: language.value,
         settings: settings.value,
       }),
@@ -327,6 +348,7 @@ async function generateCourse() {
     project.value = p;
     view.value = "path";
     material.value = "";
+    purpose.value = "";
     sourceName.value = "";
   } catch (e) {
     if ((e as Error).name !== "AbortError") error.value = (e as Error).message;
@@ -701,6 +723,40 @@ async function remove() {
                   )
             }}
           </p>
+          <div class="study-plan">
+            <label
+              >{{
+                t(
+                  "学完想做什么？（可选）",
+                  "What would you like to do? (optional)",
+                )
+              }}
+              <input
+                v-model="purpose"
+                :disabled="generating"
+                maxlength="300"
+                :placeholder="
+                  t(
+                    '例如，比较两种积分增长方案',
+                    'e.g. compare two reward plans',
+                  )
+                "
+              />
+            </label>
+            <label
+              >{{ t("学习深度", "Lesson depth") }}
+              <select v-model="depth" :disabled="generating">
+                <option value="quick">
+                  {{ t("快速探索", "Quick exploration") }}
+                </option>
+                <option value="deep">
+                  {{
+                    t("深入理解 · 可选前置题", "Go deeper · optional precheck")
+                  }}
+                </option>
+              </select>
+            </label>
+          </div>
           <div class="input-footer">
             <span
               ><span class="tiny-spark">✦</span
@@ -975,14 +1031,32 @@ async function remove() {
           >
           <h1>{{ project.course.title }}</h1>
           <p>{{ project.course.summary }}</p>
+          <p v-if="project.course.purpose">
+            {{ t("我的目标", "My goal") }} · {{ project.course.purpose }}
+          </p>
           <div
             v-if="project.course.learning_goals?.length"
             class="learning-goals"
           >
-            <strong>{{ t("学完你将能够", "After this lesson you can") }}</strong>
+            <strong>{{
+              t("学完你将能够", "After this lesson you can")
+            }}</strong>
             <ul>
-              <li v-for="goal in project.course.learning_goals" :key="goal">
+              <li
+                v-for="(goal, index) in project.course.learning_goals"
+                :key="index"
+              >
                 {{ goal }}
+                <button
+                  v-for="activity in project.course.scenes.filter((s) =>
+                    s.goal_indices?.includes(index),
+                  )"
+                  :key="activity.id"
+                  class="goal-link"
+                  @click="selectScene(activity.id)"
+                >
+                  {{ activity.title }}
+                </button>
               </li>
             </ul>
           </div>
@@ -1018,6 +1092,10 @@ async function remove() {
                     ? t("初答前查看了帮助", "Used help before answering")
                     : t("初答前未查看帮助", "No help before answering")
                 }}
+                <span v-if="project.progress.rounds?.[activity.id]?.help_level">
+                  · {{ t("最高帮助级别", "Highest help level") }}
+                  {{ project.progress.rounds[activity.id]?.help_level }}/4
+                </span>
               </p>
               <p v-if="project.progress.rounds?.[review.id]?.completed_at">
                 {{ review.title }} ·
@@ -1152,7 +1230,7 @@ async function remove() {
             }}
           </button>
         </div>
-        <div class="workspace-grid">
+        <div class="workspace-grid" :class="{ writing }">
           <section class="activity-panel">
             <div class="activity-tabs">
               <button
@@ -1183,7 +1261,22 @@ async function remove() {
               >
               <h1>{{ scene.title }}</h1>
             </div>
+            <TeachBack
+              v-if="
+                scene.type === 'recall' && scene.teach_back_question && round
+              "
+              :key="JSON.stringify([project.id, scene.id])"
+              :scene="scene"
+              :project="project"
+              :round="round"
+              :settings="settings"
+              @record="record"
+              @draft="saveDraft"
+              @answer="answer"
+              @next="next"
+            />
             <ScenePlayer
+              v-else
               :key="project.id + scene.id"
               :scene="scene"
               :progress="project.progress"
@@ -1224,6 +1317,7 @@ async function remove() {
             </details>
           </section>
           <TutorPanel
+            v-show="!writing"
             :project="project"
             :scene="scene"
             :settings="settings"

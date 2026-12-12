@@ -54,6 +54,10 @@ The provider must support non-streaming `POST /chat/completions`. JSON mode is e
 
 Choose the interface language before generation to set the course language. Tutor replies follow the current interface language. Changing languages does not translate existing course content.
 
+Optionally describe what you want to do after the lesson. Quick exploration is the default. Go deeper adds a skippable precheck. New courses and the compound interest example support writing from memory, comparing your draft, and revising it. A review question becomes due two local calendar days after completing the transfer task.
+
+Generation also sends the goal and depth to your provider. Asking Wonder about your draft once shares the task, objective, first draft and any verified excerpt with the model. Without a key or if the request fails, a built-in question is available.
+
 ### Input limits
 
 | Input | Requirements |

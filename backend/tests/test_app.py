@@ -36,6 +36,17 @@ COURSE['scenes'].append({
     'checkpoints': ['Identify vapor in the surrounding air.', 'Connect cooling to condensation.'],
     'explanation': 'Droplets can come from surrounding vapor, rather than from inside the glass. Cooling causes condensation.',
     'hint': 'Consider where the water was before the droplets appeared.', 'quote': ''})
+COURSE['scenes'].insert(2, dict(COURSE['scenes'][-1], id='teach', phase='practice',
+    title='Teach Wonder', question='Explain to a beginner why a bathroom mirror fogs up.',
+    teach_back_question='What happens on a warmer surface?', quote='then it condenses into clouds'))
+for activity in COURSE['scenes']:
+    activity['goal_indices'] = [0, 1]
+    activity['support'] = ['Water changes state.', 'Compare the temperatures.', 'Warm breath condenses on a cold mirror.']
+COURSE['review_items'] = [dict(COURSE['scenes'][0], id='review', phase=None, goal_indices=[0],
+                               title='Morning dew', introduction='', worked_example='', support=[],
+                               context='Water vapor cools into droplets on grass overnight. Which change occurred?',
+                               explanation='Vapor became liquid on cool grass.', quote='',
+                               checkpoints=['Identify the change of state.'])]
 SETTINGS = {'base_url': 'https://provider.example/v1', 'model': 'example-model', 'api_key': 'secret-test-key', 'json_mode': True}
 
 
@@ -238,7 +249,7 @@ def test_lesson_does_not_need_an_interaction_type_quota():
 def test_poor_generated_design_is_not_saved(client, monkeypatch, problem, expected):
     course = json.loads(json.dumps(COURSE))
     if problem == 'phases':
-        course['scenes'][1]['phase'] = 'guided'
+        course['scenes'][2]['phase'] = 'guided'
     elif problem == 'example':
         course['scenes'][0]['worked_example'] = ' '
     elif problem == 'transfer':
@@ -336,7 +347,7 @@ def test_provider_request_and_error_redaction(monkeypatch):
 
 def test_pilot_roundtrip_and_invalid_observations(client):
     course = json.loads(json.dumps(COURSE))
-    decision, _, recall = course['scenes']
+    decision, _, _, recall = course['scenes']
     experiment = dict(decision, id='growth', type='experiment', variable='Time', unit='yr',
                       result_label='Balance', result_unit='CNY', min=0, max=10, step=1,
                       points=[{'x': 0, 'y': 100}, {'x': 10, 'y': 160}], inquiry=[0, 5, 10])
@@ -362,3 +373,99 @@ def test_pilot_roundtrip_and_invalid_observations(client):
     assert client.put('/api/projects/pilot', json=project).status_code == 422
     assert client.delete('/api/projects/pilot').status_code == 200
     assert client.get('/api/projects').json() == []
+
+
+def test_deep_generation_and_minimal_teach_back(client, monkeypatch):
+    course = json.loads(json.dumps(COURSE))
+    guided = course['scenes'][0]
+    guided['diagnostic'] = {'question': 'What happens to warm vapor?', 'options': guided['options']}
+    practice = course['scenes'][2]
+    calls = []
+
+    async def reply(settings, messages, structured=False):
+        calls.append(messages)
+        return json.dumps(course) if structured else 'Why does cooling matter?'
+
+    monkeypatch.setattr(ai, 'complete', reply)
+    monkeypatch.setattr(main, 'complete', reply)
+    project = generate(client, depth='deep', purpose='  Explain condensation  ').json()
+    assert project['course']['purpose'] == 'Explain condensation'
+    assert project['course']['depth'] == 'deep'
+    assert json.loads(calls[0][1]['content'])['depth'] == 'deep'
+    assert project['course']['review_items'][0]['goal_indices'] == [0]
+    assert project['course']['scenes'][0]['diagnostic']['question'] == 'What happens to warm vapor?'
+    body = dict(project=project, settings=SETTINGS, mode='teach_back', scene_id='teach',
+                history=[{'role': 'user', 'content': 'private history'}], question='The air cools.')
+    assert client.post('/api/chat', json=body).json() == {'answer': 'Why does cooling matter?'}
+    assert len(calls[-1]) == 2
+    assert json.loads(calls[-1][1]['content']) == {
+        'objective': practice['objective'], 'task': practice['question'], 'draft': body['question'],
+        'excerpt': practice['quote']}
+
+    async def timeout(*args, **kwargs):
+        raise TimeoutError()
+
+    monkeypatch.setattr(main, 'complete', timeout)
+    assert client.post('/api/chat', json=body).json() == {'answer': practice['teach_back_question'], 'fallback': True}
+    assert client.post('/api/chat', json={**body, 'scene_id': guided['id']}).status_code == 422
+    project['progress']['rounds']['teach'] = dict(first='The air cools.', reflection=['missed', 'verify'],
+                                                  help_level=3, follow_up_requested=True)
+    saved = client.put('/api/projects/' + project['id'], json=project).json()
+    assert saved['progress']['rounds']['teach']['reflection'] == ['missed', 'verify']
+    assert saved['progress']['rounds']['teach']['help_level'] == 3
+    assert client.post('/api/chat', json={**body, 'question': 'A revision'}).status_code == 422
+
+
+@pytest.mark.parametrize('indices', [[], [0, 0], [2], [-1]])
+def test_reject_invalid_goal_mapping(indices):
+    course = json.loads(json.dumps(COURSE))
+    course['scenes'][0]['goal_indices'] = indices
+    with pytest.raises(ValueError):
+        GeneratedCourse.model_validate(course)
+
+
+def test_require_teaching_before_independent_transfer():
+    course = json.loads(json.dumps(COURSE))
+    course['scenes'][-1]['teach_back_question'] = 'A hint?'
+    with pytest.raises(ValueError, match='Missing fixed follow-up'):
+        GeneratedCourse.model_validate(course)
+    with pytest.raises(ValueError, match='Missing fixed follow-up'):
+        GeneratedCourse.model_validate({**COURSE, 'scenes': COURSE['scenes'][:2] + COURSE['scenes'][-1:]})
+
+
+def test_reject_missing_practice_and_review():
+    course = json.loads(json.dumps(COURSE))
+    for scene in course['scenes'][1:]:
+        scene['goal_indices'] = [0]
+    with pytest.raises(ValueError, match='Missing goal coverage'):
+        GeneratedCourse.model_validate(course)
+    with pytest.raises(ValueError):
+        GeneratedCourse.model_validate({**COURSE, 'review_items': []})
+
+
+def test_depth_and_generation_metrics(client, mock_ai, caplog):
+    with caplog.at_level('INFO', logger='uvicorn.error'):
+        assert generate(client, depth='deep').status_code == 502
+        project = generate(client).json()
+    assert project['course']['depth'] == 'quick'
+    assert 'generation status=502 elapsed_ms=' in caplog.text
+    assert 'generation status=200 elapsed_ms=' in caplog.text
+    assert SOURCE not in caplog.text and SETTINGS['api_key'] not in caplog.text
+
+
+@pytest.mark.parametrize('answer', ['', 'One? Two?', 'Here is a solution.'])
+def test_invalid_follow_up_uses_fixed_question(client, mock_ai, monkeypatch, answer):
+    async def respond(*args):
+        return answer
+
+    monkeypatch.setattr(main, 'complete', respond)
+    body = dict(project=generate(client).json(), settings=SETTINGS, mode='teach_back',
+                scene_id='teach', question='Water changes state.')
+    assert client.post('/api/chat', json=body).json() == {
+        'answer': COURSE['scenes'][2]['teach_back_question'], 'fallback': True}
+
+
+def test_review_must_use_a_new_question():
+    review = dict(COURSE['review_items'][0], context=COURSE['scenes'][-1]['question'])
+    with pytest.raises(ValueError, match='Invalid review item'):
+        GeneratedCourse.model_validate({**COURSE, 'review_items': [review]})

@@ -19,6 +19,20 @@ export function compoundExample(language: Language): Project {
     "找出每次计算时，百分比乘的是哪个数。",
     "Which number is multiplied by the rate each time?",
   );
+  const support = [
+    text(
+      "利率是比例，计息基数是这个比例作用的金额。",
+      "A rate is a proportion of the amount earning interest.",
+    ),
+    text(
+      "分别写下第一年末的余额和取出的金额，再做减法。",
+      "Write down the first year-end balance and subtract any withdrawal.",
+    ),
+    text(
+      "200 元每年增长 10%，第一年末有 220 元。全部保留时次年增加 22 元，取出 20 元后次年增加 20 元。",
+      "At 10%, ¥200 grows to ¥220. Keeping it all earns ¥22 next year. Withdrawing ¥20 leaves ¥200 and earns ¥20.",
+    ),
+  ];
   const review = text(
     "第二年年初有 110 人。110 × 10% = 11 人。",
     "Year two starts with 110 members. 110 × 10% = 11 new members.",
@@ -56,6 +70,18 @@ export function compoundExample(language: Language): Project {
       scenes: [
         {
           id: "growth",
+          support: [
+            text("增量是余额的变化量。", "A gain is a change in balance."),
+            text(
+              "先用第 5 年末的余额减去起始金额。",
+              "Subtract the starting amount from the year-five balance.",
+            ),
+            text(
+              "某积分卡余额依次为 50、55、62，前段增加 55 − 50 = 5，后段增加 62 − 55 = 7。",
+              "For balances of 50, 55 and 62 points, the gains are 55 − 50 = 5 and 62 − 55 = 7.",
+            ),
+          ],
+          goal_indices: [0],
           type: "experiment",
           phase: "guided",
           quote,
@@ -89,6 +115,8 @@ export function compoundExample(language: Language): Project {
         },
         {
           id: "compare",
+          goal_indices: [0, 1],
+          support,
           type: "decision",
           phase: "practice",
           quote,
@@ -132,6 +160,8 @@ export function compoundExample(language: Language): Project {
         },
         {
           id: "teach",
+          goal_indices: [0],
+          support,
           type: "recall",
           phase: "practice",
           quote,
@@ -164,6 +194,8 @@ export function compoundExample(language: Language): Project {
         },
         {
           id: "guild",
+          goal_indices: [0, 1],
+          support,
           type: "recall",
           phase: "transfer",
           quote,
@@ -198,6 +230,7 @@ export function compoundExample(language: Language): Project {
       review_items: [
         {
           id: "club",
+          goal_indices: [0],
           type: "decision",
           quote,
           hint,

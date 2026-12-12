@@ -11,6 +11,9 @@ export interface BaseScene {
   explanation: string;
   hint: string;
   quote: string;
+  goal_indices?: number[];
+  support?: string[];
+  diagnostic?: { question: string; options: Decision["options"] } | null;
   phase?: "guided" | "practice" | "transfer" | null;
   introduction?: string;
   worked_example?: string;
@@ -41,7 +44,7 @@ export interface SortScene extends BaseScene {
 }
 export interface Recall extends BaseScene {
   type: "recall";
-  teach_back_question?: string;
+  teach_back_question?: string | null;
   question: string;
   reference_answer: string;
   checkpoints: string[];
@@ -51,6 +54,8 @@ export interface Course {
   title: string;
   summary: string;
   subject: string;
+  purpose?: string;
+  depth?: "quick" | "deep";
   learning_goals?: string[];
   scenes: Scene[];
   review_items?: ReviewItem[];
@@ -59,6 +64,12 @@ export interface ReviewItem extends Decision {
   checkpoints: string[];
 }
 export interface LearningRound {
+  help_level?: number;
+  diagnostic_choice?: string | null;
+  blank_recall?: boolean;
+  reflection?: ("covered" | "missed" | "verify" | "")[];
+  follow_up?: string;
+  follow_up_requested?: boolean;
   first?: string;
   submitted_at?: string;
   completed_at?: string;

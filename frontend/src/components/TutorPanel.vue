@@ -15,7 +15,7 @@ const props = defineProps<{
   scene: Scene;
   settings: Settings;
 }>();
-const emit = defineEmits<{ settings: []; source: []; help: [] }>();
+const emit = defineEmits<{ settings: []; source: []; help: [level: number] }>();
 const messages = ref<{ role: string; content: string }[]>([]),
   question = ref(""),
   busy = ref(false),
@@ -41,7 +41,7 @@ async function ask(text = question.value) {
     emit("settings");
     return;
   }
-  emit("help");
+  emit("help", 4);
   const version = contextVersion,
     history = messages.value.slice(-8);
   controller = new AbortController();
@@ -104,13 +104,35 @@ async function ask(text = question.value) {
           }}
         </p>
       </div>
-      <details :key="scene.id" class="hint-card">
-        <summary @click="emit('help')">
-          <Lightbulb :size="18" />
-          <strong>{{ t("需要时再看提示", "Show a hint when needed") }}</strong>
-        </summary>
-        <p>{{ scene.hint }}</p>
-      </details>
+      <div :key="scene.id">
+        <details class="hint-card">
+          <summary @click="emit('help', 1)">
+            <Lightbulb :size="18" />
+            <strong>{{
+              scene.support?.length
+                ? t("1 · 关键问题", "1 · Guiding question")
+                : t("需要时再看提示", "Show a hint when needed")
+            }}</strong>
+          </summary>
+          <p>{{ scene.hint }}</p>
+        </details>
+        <details class="hint-card" v-for="(step, i) in scene.support" :key="i">
+          <summary @click="emit('help', i + 2)">
+            <Lightbulb :size="18" />
+            <strong
+              >{{ i + 2 }} ·
+              {{
+                [
+                  t("相关概念", "Concept"),
+                  t("局部步骤", "Next step"),
+                  t("完整示例", "Worked example"),
+                ][i]
+              }}</strong
+            >
+          </summary>
+          <p>{{ step }}</p>
+        </details>
+      </div>
       <div
         v-for="(message, i) in messages"
         :key="i"

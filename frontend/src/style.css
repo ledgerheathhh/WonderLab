@@ -2805,3 +2805,35 @@ p {
   color: #456237;
 }
 .review-banner .button { margin-left: auto; }
+
+.study-plan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 23px 0;
+  font-size: 12px;
+  color: #52694b;
+}
+.study-plan label:first-child { flex: 1 1 200px; }
+.study-plan label { min-width: 0; }
+.study-plan input, .study-plan select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid #dce7df;
+  background: #fafcf8;
+  color: #405c44;
+  border-radius: 6px;
+  padding: 9px;
+  font: inherit;
+}
+.goal-link {
+  display: inline-block;
+  font-size: 12px;
+  color: #346648;
+  margin-left: 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hint-card + .hint-card { margin-top: 6px; }
+.workspace-grid.writing { grid-template-columns: 1fr; }

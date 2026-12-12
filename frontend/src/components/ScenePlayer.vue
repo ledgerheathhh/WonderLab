@@ -25,6 +25,16 @@ const emit = defineEmits<{
   record: [patch: LearningRound];
   next: [];
 }>();
+const diagnostic = computed(() => props.scene.diagnostic);
+const diagnosing = computed(
+  () =>
+    diagnostic.value && props.round && props.round.diagnostic_choice == null,
+);
+const diagnosticAnswer = computed(() =>
+  diagnostic.value?.options.find(
+    (o) => o.id === props.round?.diagnostic_choice,
+  ),
+);
 const confidence = ref(props.round?.confidence);
 const inquiry = computed(
   () => props.scene.type === "experiment" && props.scene.inquiry,
@@ -99,12 +109,6 @@ function submit() {
     correct.value = option.correct;
     answer = selected.value;
     feedback.value = option.feedback;
-    if (props.round && !props.round.submitted_at) {
-      emit("record", {
-        ...firstAttempt(props.round, selected.value, option.correct),
-        confidence: confidence.value,
-      });
-    }
   } else if (s.type === "recall") {
     if (!reviewed.value || !response.value.trim()) return;
     correct.value = s.checkpoints.every((point) =>
@@ -129,6 +133,16 @@ function submit() {
           "Try another order. Which steps must happen before the next ones?",
         );
   }
+  if (props.round && !props.round.submitted_at && s.type !== "recall") {
+    emit("record", {
+      ...firstAttempt(
+        props.round,
+        Array.isArray(answer) ? JSON.stringify(answer) : String(answer),
+        correct.value,
+      ),
+      confidence: confidence.value,
+    });
+  }
   checked.value = true;
   emit("answer", answer, correct.value);
 }
@@ -149,21 +163,48 @@ function finishObservation(answer: string) {
   emit("answer", answer, true);
   emit("next");
 }
-function submitExplanation(compare: boolean) {
+function submitExplanation() {
   if (props.round) {
     emit("record", {
       ...firstAttempt(props.round, response.value.trim()),
       revision: response.value,
       checkpoints: [...checkpoints.value],
-      reference_seen: compare || props.round.reference_seen,
+      reference_seen: true,
     });
   }
   emit("draft", response.value);
-  reviewed.value = compare;
+  reviewed.value = true;
 }
 </script>
 <template>
-  <div class="scene-body">
+  <div v-if="diagnosing && diagnostic" class="scene-body">
+    <div class="recall-board">
+      <strong>{{
+        t("先试一道 · 不计入进度", "Quick precheck · ungraded")
+      }}</strong>
+      <p>{{ diagnostic.question }}</p>
+      <div class="options">
+        <button
+          class="option"
+          v-for="option in diagnostic.options"
+          :key="option.id"
+          @click="emit('record', { diagnostic_choice: option.id })"
+        >
+          {{ option.text }}
+        </button>
+      </div>
+      <button
+        class="text-button"
+        @click="emit('record', { diagnostic_choice: '' })"
+      >
+        {{ t("跳过，直接学习", "Skip to lesson") }}
+      </button>
+    </div>
+  </div>
+  <div v-else class="scene-body">
+    <p v-if="diagnosticAnswer" class="context-card" role="status">
+      {{ diagnosticAnswer.feedback }}
+    </p>
     <div class="scene-goal">
       <span class="eyebrow">{{ t("本次探索目标", "YOUR MISSION") }}</span>
       <p>{{ scene.objective }}</p>
@@ -171,7 +212,7 @@ function submitExplanation(compare: boolean) {
     <details
       v-if="!inquiry && (scene.introduction || scene.worked_example)"
       class="teaching-card"
-      :open="scene.phase === 'guided'"
+      :open="scene.phase === 'guided' && !diagnosticAnswer?.correct"
     >
       <summary>
         {{ t("理解概念与推理示例", "Concept & worked example") }}
@@ -249,9 +290,6 @@ function submitExplanation(compare: boolean) {
         <div v-if="round?.first" class="reference-answer">
           <strong>{{ t("我的初答", "My first answer") }}</strong>
           <p>{{ round.first }}</p>
-          <strong v-if="scene.teach_back_question"
-            >Wonder · {{ scene.teach_back_question }}</strong
-          >
           <p>
             {{
               t(
@@ -363,26 +401,13 @@ function submitExplanation(compare: boolean) {
       }}
     </div>
     <div v-if="!inquiry" class="scene-actions">
-      <button
-        v-if="
-          scene.type === 'recall' &&
-          scene.teach_back_question &&
-          round &&
-          !round.first
-        "
-        class="button secondary"
-        :disabled="!response.trim()"
-        @click="submitExplanation(false)"
-      >
-        {{ t("听听 Wonder 的追问", "Ask Wonder") }}
-      </button>
-      <button v-else class="button secondary" @click="reset">
+      <button class="button secondary" @click="reset">
         <RotateCcw :size="16" />{{ t("重置", "Reset") }}</button
       ><button
         v-if="scene.type === 'recall' && !reviewed"
         class="button primary"
         :disabled="!response.trim()"
-        @click="submitExplanation(true)"
+        @click="submitExplanation()"
       >
         {{ t("对照参考思路", "Compare with reference")
         }}<ArrowRight :size="16" /></button

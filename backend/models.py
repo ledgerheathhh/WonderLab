@@ -21,6 +21,24 @@ class Settings(BaseModel):
         return self
 
 
+class Option(BaseModel):
+    id: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+    correct: bool
+    feedback: str = Field(min_length=1)
+
+
+class Diagnostic(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    options: list[Option] = Field(min_length=2, max_length=4)
+
+    @model_validator(mode='after')
+    def valid_choices(self):
+        if len({o.id for o in self.options}) != len(self.options) or sum(o.correct for o in self.options) != 1:
+            raise ValueError('Diagnostic needs unique options and one correct answer')
+        return self
+
+
 class BaseScene(BaseModel):
     model_config = ConfigDict(extra='forbid')
     id: str = Field(min_length=1, max_length=80)
@@ -29,6 +47,9 @@ class BaseScene(BaseModel):
     explanation: str = Field(min_length=1, max_length=4000)
     hint: str = Field(min_length=1, max_length=1000)
     quote: str = Field(max_length=2000)
+    goal_indices: list[Annotated[int, Field(strict=True, ge=0)]] = Field(default_factory=list, max_length=4)
+    diagnostic: Diagnostic | None = None
+    support: list[str] = Field(default_factory=list, max_length=3)
     phase: Literal['guided', 'practice', 'transfer'] | None = None
     introduction: str = Field(default='', max_length=4000)
     worked_example: str = Field(default='', max_length=4000)
@@ -77,13 +98,6 @@ class Experiment(ExperimentData):
         return self
 
 
-class Option(BaseModel):
-    id: str = Field(min_length=1)
-    text: str = Field(min_length=1)
-    correct: bool
-    feedback: str = Field(min_length=1)
-
-
 class Decision(BaseScene):
     type: Literal['decision']
     context: str = Field(min_length=1, max_length=4000)
@@ -116,6 +130,7 @@ class SortScene(BaseScene):
 
 class RecallScene(BaseScene):
     type: Literal['recall']
+    teach_back_question: str | None = Field(default=None, min_length=1, max_length=1000)
     question: str = Field(min_length=1, max_length=2000)
     reference_answer: str = Field(min_length=1, max_length=4000)
     checkpoints: list[str] = Field(min_length=2, max_length=5)
@@ -124,21 +139,41 @@ class RecallScene(BaseScene):
 Scene = Annotated[Experiment | Decision | SortScene | RecallScene, Field(discriminator='type')]
 
 
+class ReviewItem(Decision):
+    checkpoints: list[str] = Field(min_length=1, max_length=5)
+
+    @model_validator(mode='after')
+    def single_answer(self):
+        if sum(o.correct for o in self.options) != 1:
+            raise ValueError('Review needs a single correct answer')
+        return self
+
+
 class Course(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     summary: str = Field(min_length=1, max_length=2000)
     subject: str = Field(min_length=1, max_length=80)
     learning_goals: list[str] = Field(default_factory=list, max_length=4)
+    review_items: list[ReviewItem] = Field(default_factory=list, max_length=1)
     scenes: list[Scene] = Field(min_length=2, max_length=6)
 
     @model_validator(mode='after')
     def valid_scenes(self):
+        for scene in [*self.scenes, *self.review_items]:
+            indices = scene.goal_indices
+            if len(set(indices)) != len(indices) or any(i >= len(self.learning_goals) for i in indices):
+                raise ValueError('Invalid learning goal indices')
+            if scene.diagnostic and scene.phase != 'guided':
+                raise ValueError('Diagnostic must be guided')
+            if scene.support and (len(scene.support) != 3 or any(not step.strip() for step in scene.support)):
+                raise ValueError('Expected three support steps')
         if len({s.id for s in self.scenes}) != len(self.scenes):
             raise ValueError('Scene IDs must be unique')
         return self
 
 
 class GeneratedCourse(Course):
+    review_items: list[ReviewItem] = Field(min_length=1, max_length=1)
     learning_goals: list[str] = Field(min_length=2, max_length=4)
     scenes: list[Scene] = Field(min_length=3, max_length=6)
 
@@ -166,6 +201,26 @@ class GeneratedCourse(Course):
                     raise ValueError('Experiment must include a reachable incorrect answer')
                 if len({p.y for p in scene.points}) < 2:
                     raise ValueError('Experiment must show a changing result')
+        if phases.count('transfer') != 1:
+            raise ValueError('Expected one final transfer')
+        review = self.review_items[0]
+        prompts = {s.context.strip() for s in self.scenes if s.type == 'decision'}
+        prompts.update(s.question.strip() for s in self.scenes if s.type == 'recall')
+        if (review.id in {s.id for s in self.scenes} or not all(c.strip() for c in review.checkpoints)
+                or review.diagnostic or review.context.strip() in prompts):
+            raise ValueError('Invalid review item')
+        if any(not s.goal_indices for s in self.scenes) or review.goal_indices != [0]:
+            raise ValueError('Invalid learning goal indices')
+        practiced = {i for s in self.scenes if s.phase != 'guided' for i in s.goal_indices}
+        if practiced != set(range(len(self.learning_goals))) or review.goal_indices[0] not in self.scenes[-1].goal_indices:
+            raise ValueError('Missing goal coverage')
+        if any(not s.support for s in self.scenes):
+            raise ValueError('Expected three support steps')
+        recalls = [s for s in self.scenes if s.type == 'recall']
+        teaching = [s for s in recalls if s.phase == 'practice']
+        if (not teaching or any(not (s.teach_back_question or '').strip() for s in teaching)
+                or any(s.teach_back_question is not None for s in recalls if s.phase != 'practice')):
+            raise ValueError('Missing fixed follow-up')
         return self
 
 
@@ -185,24 +240,10 @@ class Inquiry(ExperimentData):
         return self
 
 
-class TeachBack(RecallScene):
-    teach_back_question: str = Field(min_length=1, max_length=1000)
-
-
-class ReviewItem(Decision):
-    checkpoints: list[str] = Field(min_length=1, max_length=5)
-
-    @model_validator(mode='after')
-    def single_answer(self):
-        if sum(o.correct for o in self.options) != 1:
-            raise ValueError('Review needs a single correct answer')
-        return self
-
-
 class StoredCourse(Course):
-    # Only curated lessons use the pilot fields. Keep the generation contract separate.
-    scenes: list[Scene | Inquiry | TeachBack] = Field(min_length=2, max_length=6)
-    review_items: list[ReviewItem] = Field(default_factory=list, max_length=1)
+    scenes: list[Scene | Inquiry] = Field(min_length=2, max_length=6)
+    purpose: str = Field(default='', max_length=300)
+    depth: Literal['quick', 'deep'] = 'quick'
 
     @model_validator(mode='after')
     def review_target(self):
@@ -215,6 +256,12 @@ class StoredCourse(Course):
 
 
 class LearningRound(BaseModel):
+    help_level: int = Field(default=0, ge=0, le=4)
+    diagnostic_choice: str | None = None
+    blank_recall: bool = False
+    reflection: list[Literal['covered', 'missed', 'verify', '']] = Field(default_factory=list, max_length=5)
+    follow_up: str = Field(default='', max_length=1000)
+    follow_up_requested: bool = False
     first: str = ''
     submitted_at: str = ''
     completed_at: str = ''
@@ -246,6 +293,8 @@ class Project(BaseModel):
 
 
 class GenerateRequest(BaseModel):
+    purpose: str = Field(default='', max_length=300)
+    depth: Literal['quick', 'deep'] = 'quick'
     source: str = Field(min_length=1, max_length=60000)
     source_name: str = Field(min_length=1, max_length=200)
     source_kind: Literal['text', 'pdf', 'topic']
@@ -262,9 +311,16 @@ class GenerateRequest(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    mode: Literal['tutor', 'teach_back'] = 'tutor'
     settings: Settings
     project: Project
     scene_id: str
-    question: str = Field(min_length=1, max_length=2000)
+    question: str = Field(min_length=1, max_length=6000)
     language: Literal['zh', 'en'] = 'zh'
     history: list[dict[str, str]] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode='after')
+    def valid_question(self):
+        if not self.question.strip() or (self.mode == 'tutor' and len(self.question) > 2000):
+            raise ValueError('Invalid question')
+        return self
