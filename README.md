@@ -1,25 +1,25 @@
-# WonderLab
+<h1 align="center">WonderLab</h1>
 
-**English** | [简体中文](README.zh-CN.md)
+<p align="center">
+  Turn text, a PDF, or a question into a hands-on lesson.<br>
+  Runs locally · English and Simplified Chinese · Three courses with no API key required
+</p>
 
-Turn text, PDFs, or a topic into an interactive learning path. WonderLab runs locally and connects to an OpenAI-compatible API of your choice. The interface supports English and Simplified Chinese.
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-Courses move from concepts and worked examples to practice and independent application. You can also try three curated courses in economics, physics, and programming without an API key.
+[Quick start](#quick-start) · [Try a course](#try-a-course) · [Create a course](#connect-a-model-and-create-a-course) · [Data and privacy](#data-and-privacy) · [Development](#development)
 
-## Features
+![Compounding experiment with a prediction, a growth curve, and the slider at year 10 showing a balance of 16,288.95 CNY](docs/screenshots/experiment-en.png)
 
-- **Compounding lesson:** predict growth, compare balances, teach Wonder and apply the rule. One offline review appears on the second local calendar day after completing the transfer task.
-- **A coherent learning path:** 2–4 learning goals and 3–6 activities, with explanations, examples, practice, and a final transfer task.
-- **Activities that fit the subject:** numeric experiments, scenario decisions, ordering challenges, and recall exercises. Courses do not need to include every activity type.
-- **Recall before review:** write an answer, compare it with reference reasoning, then check your own explanation. Self-assessment records progress; it is not automatic AI grading or proof of mastery.
-- **Help when needed:** optional hints, AI tutoring, knowledge explanations, and access to the original material.
-- **A local learning library:** save answers and progress, resume courses, reorder activities, replay, or delete them.
+**Which earns more interest, the first five years or the next five?** Make a prediction, then drag the slider to check it against ten years of balances.
 
 ## Quick start
 
 Requirements: **Python 3.11+, Node.js 22.12+, and npm**. The first setup needs internet access to download dependencies.
 
-### macOS / Linux
+**macOS / Linux**
 
 From the project directory:
 
@@ -29,7 +29,8 @@ From the project directory:
 
 The script installs dependencies as needed, builds the frontend, and starts the local server.
 
-### Windows
+<details>
+<summary>Windows (PowerShell)</summary>
 
 Run in PowerShell from the project directory:
 
@@ -41,29 +42,71 @@ npm run build
 .venv\Scripts\python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Open [WonderLab](http://127.0.0.1:8000). Press `Ctrl+C` in the terminal to stop the server. To explore without configuring a model, choose a curated course on the home page.
+</details>
+
+Once the server starts, open [http://127.0.0.1:8000](http://127.0.0.1:8000). Press `Ctrl+C` in the terminal to stop it.
+
+## Try a course
+
+Choose a course on the home page without configuring a model. To reproduce the graph above, open **The power of compounding** and select **Start** on the first activity.
+
+| Course | What you’ll do | Time |
+| --- | --- | --- |
+| The power of compounding | Compare gains over two periods, then apply the same idea to weekly guild rewards. | 8 min |
+| The physics inside a spring | Stretch a spring and observe how force changes with extension. | 10 min |
+| Think like a programmer | Break a login flow into steps and decide which comes first. | 6 min |
+
+| Choose a topic or a curated course | Follow the compounding lesson |
+| --- | --- |
+| [![Home page with a question about compound interest, a learning goal, and three curated courses](docs/screenshots/home-en.png)](docs/screenshots/home-en.png) | [![Four activities from comparing gains to explaining compounding and applying it to weekly guild rewards](docs/screenshots/path-en.png)](docs/screenshots/path-en.png) |
+
+### After a lesson
+
+- **Recall and revise.** In both curated and newly generated courses, write from memory, compare your draft with the reference reasoning, and revise it. Self-assessment records progress without grading or certifying mastery.
+- **Pick up where you left off.** The library saves your answers and progress. Resume, reorder activities, replay a course, or delete it.
+- **Review offline.** Two local calendar days after the transfer task, a review appears on the home page and in your library.
+
+<details>
+<summary>Review schedule, mistake log, and independent work</summary>
+
+Review one to three due goals at a time. Choose an answer, explain it, then check your reasoning.
+
+| Result | Next review |
+| --- | --- |
+| Mistake, guess, hint used, or incomplete reasoning | Write a correction and retry tomorrow |
+| First independent correct answer with all reasoning checks | In 7 days |
+| Second consecutive pass | In 21 days |
+| Third consecutive pass | Cycle complete |
+
+Older single-question lessons keep their one review. Local recall estimates do not affect scheduling.
+
+- **Mistake log.** Record what went wrong and what to check next time. Edit labels on the learning path. Repeated cases are marked.
+- **Independent work.** After the transfer task, submit a solution to reveal a new requirement. Revise with fewer hints. Your library portfolio keeps both versions and their hint levels. You can also edit your goal, link prerequisites, and reorder courses.
+- **Project storage.** Deleting a project removes its notes, work, and paths. If another tab changed the project, save a copy of your draft and reload the original.
+
+</details>
 
 ## Connect a model and create a course
+
+Choose an OpenAI-compatible provider. **Course generation sends your material, goal, and learning depth to that provider.** Check that you can share the material before submitting it.
 
 1. Open **Model & API settings** in the sidebar.
 2. Enter your provider's **Base URL**, **model ID**, and **API key**. The Base URL should include the API prefix, such as `/v1`, but omit `/chat/completions`.
 3. Select **Test connection**, then **Apply settings**.
 4. Choose **Paste text**, **Upload PDF**, or **Explore a topic**, enter your material, and create a learning experience.
 
-The provider must support non-streaming `POST /chat/completions`. JSON mode is enabled by default using `response_format: {"type":"json_object"}`. If your provider does not support it, disable JSON mode in settings; course validation still applies.
-
 Choose the interface language before generation to set the course language. Tutor replies follow the current interface language. Changing languages does not translate existing course content.
 
-Optionally describe what you want to do after the lesson. Quick exploration is the default. Go deeper adds a skippable precheck. New courses and all three curated examples support writing from memory, comparing your draft, and revising it. A review question becomes due two local calendar days after completing the transfer task.
+Optionally add a goal such as “Compare two reward plans.” **Quick exploration** is the default. **Go deeper** adds a skippable precheck.
 
-Generation also sends the goal and depth to your provider. Asking Wonder about your draft once shares the task, objective, first draft and any verified excerpt with the model. Without a key or if the request fails, a built-in question is available.
+Each generated course covers 2–4 goals in 3–6 activities, from worked examples to independent application. Depending on the topic, you might run an experiment, make a decision, order steps, or recall an idea. Open a hint, read an explanation, revisit the source, or ask the AI tutor for help.
 
-### Spaced review and independent work
+<details>
+<summary>API requirements and JSON mode</summary>
 
-- Resume the last activity from the library. Review one due goal or a batch of up to three. Choose an answer, explain it, then check the reasoning. Correct mistakes, guesses, assisted answers or incomplete reasoning and try again tomorrow. An independent correct choice with all reasoning checks schedules intervals of 7 and 21 days. Three consecutive passes finish the cycle. Older single-question lessons retain their one review.
-- Optionally record a difficulty and a check for next time. Revisit and edit these in the path’s mistake log. Repeated cases are labeled.
-- After transfer, submit your own solution to reveal a changed requirement. The revision offers fewer hints. Revisit both versions and their hint levels in your library portfolio. Plan, reorder and link prerequisite lessons around your goal.
-- Local recall estimates do not affect scheduling. Notes, work and routes are stored with their project and deleted with it. If another tab changed the project, you can save a copy and reload the original.
+The provider must support non-streaming `POST /chat/completions`. JSON mode is enabled by default using `response_format: {"type":"json_object"}`. If your provider does not support it, disable JSON mode in settings; course validation still applies.
+
+</details>
 
 ### Input limits
 
@@ -75,11 +118,14 @@ Generation also sends the goal and depth to your provider. Asking Wonder about y
 
 Scanned PDFs need OCR before upload. Topic courses use model knowledge and have no source quotations. For text and PDF courses, quotations are kept only when they match the supplied material after whitespace normalization. A matching quote does not establish factual accuracy.
 
-### If generation fails
+<details>
+<summary>What if generation fails?</summary>
 
 - Check the API address, key, model ID, and JSON mode setting. A successful connection test confirms connectivity, not course-generation quality.
 - Valid JSON must also satisfy the course schema and design rules. Errors show up to three specific issues, such as `scenes.1.sort: Correct order must contain every item exactly once`. Scene indexes start at zero.
 - Errors do not include the raw model response or submitted material. Real model quality and API compatibility need validation with your chosen provider; curated courses are fixed examples, separate from AI-generated content.
+
+</details>
 
 ## Data and privacy
 
@@ -92,7 +138,7 @@ Scanned PDFs need OCR before upload. Topic courses use model knowledge and have 
 
 Remembered settings use the same browser and site address, including the port. Enable key storage only on your own device. Disabling Remember and applying settings removes the stored key while keeping it available in the current page. **Clear saved key** removes both the stored and active key immediately.
 
-The backend does not persist API keys or log request bodies. Generation sends the material to your configured API provider. Tutoring also sends the current activity, learner answers, attempt counts, and conversation context. Local execution does not make those AI requests offline.
+The backend does not persist API keys or log request bodies. Generation sends the material to your configured API provider. Tutoring also sends the current activity, learner answers, attempt counts, and conversation context. A one-time follow-up on a draft sends the task, objective, first draft, and any verified excerpt. A built-in question is available without a key or if the request fails.
 
 WonderLab includes no hosted service, accounts, or telemetry. Keep the server on localhost; do not expose it to the public internet.
 
